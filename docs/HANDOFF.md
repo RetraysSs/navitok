@@ -1,6 +1,23 @@
 # Handoff
 
-## Last sprint: 1.0.1 (Git Bash check, context hint, cleanup), done
+## Last sprint: 1.0.2 (patch for current users), done
+
+- **Commit:** `ee2f15d feat: stable statusline launcher, manual reading kept, CI (v1.0.2)`. Tests 302 pass, 1 skipped (the pty test on Windows); 12 new. Version 1.0.2 in `plugin.json` and `marketplace.json`. Release notes in `docs/releases/v1.0.2.md`. **Not pushed, not tagged:** push and tag need the maintainer's approval.
+- **Statusline survives updates (t1):** stable launcher, the maintainer did not pick between the two options, so I went with my recommendation. Docs (recorded in `docs/data-sources.md`): `CLAUDE_PLUGIN_ROOT` is the versioned `cache/<mkt>/<plugin>/<version>/`, which is removed 14 days after an update; `CLAUDE_PLUGIN_DATA` survives updates but is not available to Bash tool commands; `statusLine.command` gets no `${...}` expansion. Result: `setup --apply` writes `~/.navitok/navitok-statusline.py` (a copy of `scripts/statusline_launcher.py`) plus `~/.navitok/plugin_root`. The launcher runs that root, or else the newest non-`.orphaned_at` navitok in the plugin cache, or else prints nothing. `run.sh start` runs `statusline.py refresh` when the launcher exists or `CLAUDE_PLUGIN_DATA` is set. It updates `plugin_root`, and it prints one line (once per setting and root; marker in `${CLAUDE_PLUGIN_DATA}/statusline-notice.json`) when the setting points at another version's `scripts/statusline.py`. The doctor shows that case as the gap `navitok-old`. Live: `run.sh start` with a temp HOME and an old 1.0.1 setting printed the line once, then stayed silent.
+- **Decisions to review:** (1) A `--plugin-dir` session repoints `plugin_root` to the dev folder until the next normal session. (2) The notice goes to Claude's context, like the handoff line, with "tell the user once". (3) The maintainer's own `statusLine` points at this repo's `scripts/statusline.py`, so no notice fires in dev sessions. It was **not** changed: switching it to the launcher needs approval (`python scripts/statusline.py setup` shows the change).
+- **t2:** `find_shell` moved to `scripts/posix_shell.py`, because `doctor` imports `statusline` and importing back would be circular. `doctor.find_shell` is still re-exported. `run_wrapped` uses it on Windows.
+- **t3a:** `.navitok/usage_manual.json` is written by `schedule.py recompute --session-pct/--weekly-pct`. `account_usage` picks it up automatically next to the snapshot path, so every caller (hooks, schedule, doctor) gets it. It wins whenever it is fresher than the normal choice.
+- **t3b:** in `on_stop` with no state, the start is the transcript's first message with zero tokens. The start account reading is `None` (the record notes "start: no account reading").
+- **t4 CI:** `.github/workflows/tests.yml` (checkout@v5, setup-python@v6; action versions not checked against their repos). Matrix: 3 OS × {3.10, 3.x}. `tests/test_watch_pty.py` is skipped on Windows. **Not run yet:** the first push will show whether Linux and macOS pass, since the suite has only ever run on Windows. There is no WSL here.
+- **t5:** `assets/icon.png` (512 px gauge, drawn by `docs/images/generate.py` with the stdlib), `"icon"` in `plugin.json`, and `claude plugin validate .` passes (only the local `CLAUDE.md` warning). The README images are SVG renders of the existing real text output, labelled as renders. A real screen capture or GIF is still open if wanted.
+- **Also:** two literal backspace characters (`System32\bash.exe`) in `CHANGELOG.md` and `docs/data-sources.md` were fixed. Lesson again: a quoted heredoc with a Python `'''...'''` string turns `\n` and `\b` into real characters. Write such scripts with the Write tool and use `chr()`.
+- ROADMAP 1.0.2 boxes left unticked, as before.
+
+## Next (not planned yet, needs approval)
+
+Push `main` and tag `v1.0.2`, then watch the first CI run and fix any Linux/macOS failures (could be 1.0.3). Then v1.1.0 (seed from all dogfood records). Still open: a live curses run (now covered by CI once it is green), and the decision on Graphify's local `CLAUDE.md` section and `.claude/settings.json`.
+
+## Previous sprint: 1.0.1 (Git Bash check, context hint, cleanup), done
 
 - **Commit:** `6ad2f30 feat: Git Bash check, context-size hint, LF JSON (v1.0.1)`. Tests 290/290 (12 new: 6 shell in `tests/test_doctor.py`, 5 context hint in `tests/test_statusline.py`, 1 LF in `tests/test_plan.py`). Version 1.0.1 in `plugin.json` and `marketplace.json`. Release notes in `docs/releases/v1.0.1.md`; the maintainer publishes the GitHub release. Push of `main` and tag `v1.0.1` (on `6ad2f30`) were approved, and they run after the dogfood record commit.
 - **Git Bash (t1):** `doctor.py check` has a new **required** `shell` row, second after Python. On Windows it checks `CLAUDE_CODE_GIT_BASH_PATH`, then `sh`/`bash` on `PATH` (it skips anything under System32, which is WSL), then `<Git>\bin\bash.exe` found from `git.exe`'s parents, and runs `sh -c 'echo ok'`. That probe is the only command the doctor runs, and the docstring says so. When it is missing, the fix links Git for Windows and shows `winget install --id Git.Git -e`. The README Install section has a Windows paragraph. Hooks docs verified: shell form runs in `sh -c`, or in Git Bash on Windows, with PowerShell as the fallback (recorded in `docs/data-sources.md`). Live: ✅ on this machine (Git's `usr\bin\sh.EXE`).
@@ -77,13 +94,13 @@
 
 - ×1.5 for subagent-driven is a guess; `--execution auto` assumes subagents; the script writes the `plan.json` draft; type and size are inferred from keywords and step counts.
 
-### Known issue (v0.5 schedule, found in v0.6, open only without a statusline)
+### Known issue (v0.5 schedule, found in v0.6) — fixed in 1.0.2
 
 - **A manual `/usage` reading does not survive the next prompt.** `schedule.py recompute --session-pct N` writes it to `schedule.json`, but the `UserPromptSubmit` hook then recomputes from the (stale) usage cache and overwrites it. The fit check then reads the stale number again. Fix in v0.7 or v0.8: persist the manual reading (e.g. a `manual` snapshot in `.navitok/` with a timestamp) and let `account_usage` prefer it while it is fresher than the cache.
 
 ### Known issue (v0.2 recorder, not fixed: out of scope)
 
-- When `/navitok:plan` creates `.navitok/` partway through a session, `SessionStart` was skipped (no folder yet), so the first snapshot comes from `Stop`, after the work. The record then shows **0 local tokens**. Seen in the sample project's `history.jsonl`. A fix fits v0.5 or v0.6: take the start snapshot from the transcript's first message instead.
+- **Fixed in 1.0.2.** When `/navitok:plan` creates `.navitok/` partway through a session, `SessionStart` was skipped (no folder yet), so the first snapshot comes from `Stop`, after the work. The record then shows **0 local tokens**. Seen in the sample project's `history.jsonl`. A fix fits v0.5 or v0.6: take the start snapshot from the transcript's first message instead.
 
 ### Lessons (v0.2–v0.5) (keep in mind)
 
@@ -92,10 +109,6 @@
 - **The usage cache (`~/.claude.json`) is effectively frozen.** Neither `/usage` nor a new session refreshed it. The account-wide % in automatic records is unreliable until the statusline snapshot exists (v0.8). Manual `/usage` stays ground truth for the dogfood ledger.
 - CLI output must be UTF-8 (`sys.stdout.reconfigure`), or the Bash tool and tests get garbled text on Windows (v0.4).
 - Because the usage cache is frozen, the `UserPromptSubmit` hook in a real session will usually see a **stale** reading (`usage_stale: true`) until v0.8's statusline snapshot exists. `schedule.py recompute --session-pct N --weekly-pct N` feeds a manual `/usage` reading (v0.5).
-
-## Next (not planned yet, needs approval)
-
-Candidates: statusline and panel images (and optionally a GIF) for the README; a plugin icon (square PNG, 512–2048 px; the validator warns without one); reuse `doctor.find_shell` in `statusline.run_wrapped`. Still open: the v0.2 0-token start snapshot, the manual-reading issue when no statusline is configured, a live curses run on Linux or macOS, and the decision on Graphify's local `CLAUDE.md` section and `.claude/settings.json`.
 
 ## Notes
 
