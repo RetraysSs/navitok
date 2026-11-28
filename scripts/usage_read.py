@@ -6,7 +6,8 @@ Two signals (see docs/data-sources.md):
   undocumented, so it is treated as UNSTABLE.
 * Account-wide %: the 5-hour and 7-day utilization, read through a fallback
   chain: statusline snapshot -> usage cache in ~/.claude.json (UNSTABLE) ->
-  stale reading -> nothing (the user reports /usage manually).
+  stale reading -> nothing (the user reports /usage manually). A saved manual
+  /usage reading wins while it is fresher than the chosen reading.
 
 These functions never call the network or the model. They also never return
 account identifiers or message content.
@@ -227,22 +228,66 @@ def read_usage_cache(path=None, now=None):
                     "integer", now)
 
 
-def account_usage(snapshot_path=None, cache_path=None, now=None):
+MANUAL_FILE = "usage_manual.json"  # a /usage reading the user reported (1.0.2)
+
+
+def manual_path_for(snapshot_path):
+    return Path(snapshot_path).with_name(MANUAL_FILE) if snapshot_path else None
+
+
+def save_manual(path, reading, now=None):
+    """Persist a manual /usage reading with its time, so the next hook does not
+    replace it with an older cached reading:
+    {"schema": 1, "captured_at": <epoch s>, "session_pct", "weekly_pct",
+    "session_resets_at", "weekly_resets_at"}."""
+    now = now or datetime.now(timezone.utc)
+    data = {"schema": 1, "captured_at": int(now.timestamp())}
+    for k in ("session_pct", "weekly_pct", "session_resets_at", "weekly_resets_at"):
+        data[k] = (reading or {}).get(k)
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(data, f)
+    os.replace(tmp, path)
+
+
+def read_manual(path, now=None):
+    now = now or datetime.now(timezone.utc)
+    data = _load_json(path) if path else None
+    if not isinstance(data, dict):
+        return None
+    s_pct, w_pct = _num(data.get("session_pct")), _num(data.get("weekly_pct"))
+    if s_pct is None and w_pct is None:
+        return None
+    return _reading("manual", s_pct, w_pct, parse_ts(data.get("session_resets_at")),
+                    parse_ts(data.get("weekly_resets_at")), parse_ts(data.get("captured_at")),
+                    "integer", now)
+
+
+def _age(reading):
+    return float("inf") if reading["age_s"] is None else reading["age_s"]
+
+
+def account_usage(snapshot_path=None, cache_path=None, now=None, manual_path=None):
     """Best available account-wide reading, in this order:
     1. fresh statusline snapshot, 2. fresh usage cache,
-    3. the freshest stale reading (stale=True), 4. None (ask for /usage)."""
+    3. the freshest stale reading (stale=True), 4. None (ask for /usage).
+    A manual /usage reading (`usage_manual.json` next to the snapshot, unless
+    `manual_path` is given) wins whenever it is fresher than that choice."""
     now = now or datetime.now(timezone.utc)
     candidates = []
     if snapshot_path:
         candidates.append(read_statusline_snapshot(snapshot_path, now))
     candidates.append(read_usage_cache(cache_path, now))
     candidates = [c for c in candidates if c]
-    for c in candidates:
-        if not c["stale"]:
-            return c
-    if candidates:
-        return min(candidates, key=lambda c: float("inf") if c["age_s"] is None else c["age_s"])
-    return None
+    best = next((c for c in candidates if not c["stale"]), None)
+    if best is None and candidates:
+        best = min(candidates, key=_age)
+    manual = read_manual(manual_path or manual_path_for(snapshot_path), now)
+    if manual and (best is None or _age(manual) < _age(best)):
+        return manual
+    return best
 
 
 # --------------------------------------------------------------------------

@@ -49,6 +49,11 @@ for py in python3 python; do
       printf '%s' "$payload" | "$py" "$dir/hook_session.py" start >/dev/null 2>&1
       printf '%s' "$payload" | "$py" "$dir/calibrate.py" hook >/dev/null 2>&1
       printf '%s' "$payload" | "$py" "$dir/handoff.py" hook 2>/dev/null
+      # Stable statusline launcher (1.0.2): keep its plugin root current, and say
+      # once when the setting still points at another version's folder.
+      if [ -f "$HOME/.navitok/navitok-statusline.py" ] || [ -n "$CLAUDE_PLUGIN_DATA" ]; then
+        "$py" "$dir/statusline.py" refresh </dev/null 2>/dev/null
+      fi
     else
       "$py" "$dir/hook_session.py" "$@" >/dev/null 2>&1
     fi

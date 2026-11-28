@@ -264,7 +264,22 @@ Mean of 20 runs of `sh hooks/run.sh trim < payload` (10 for the last row), timed
 - Hooks docs, verbatim: "**Shell form** runs when `args` is absent. The `command` string is passed to a shell: `sh -c` on macOS and Linux, Git Bash on Windows, or PowerShell when Git Bash isn't installed. Set the `shell` field to choose explicitly." The `shell` field accepts `"bash"` or `"powershell"`.
 - Hooks docs (from the subagent's summary of a part it did not read verbatim): `CLAUDE_CODE_GIT_BASH_PATH` sets the Git Bash location when Claude Code doesn't find it.
 - Statusline docs (summary, not verbatim): status line commands run through Git Bash when it is installed, otherwise PowerShell.
-- navitok's `run.sh` hooks and statusline command are POSIX shell, so `doctor.py check` has a required `shell` row. On Windows it looks at `CLAUDE_CODE_GIT_BASH_PATH`, then `sh`/`bash` on `PATH` (never `System32ash.exe`, which is WSL), then `<Git>inash.exe` next to `git.exe`, and runs `sh -c 'echo ok'`. This is the only command the doctor runs. Missing: it links Git for Windows (https://git-scm.com/downloads/win, `winget install --id Git.Git -e`).
+- navitok's `run.sh` hooks and statusline command are POSIX shell, so `doctor.py check` has a required `shell` row. On Windows it looks at `CLAUDE_CODE_GIT_BASH_PATH`, then `sh`/`bash` on `PATH` (never `System32\bash.exe`, which is WSL), then `<Git>\bin\bash.exe` next to `git.exe`, and runs `sh -c 'echo ok'`. This is the only command the doctor runs. Missing: it links Git for Windows (https://git-scm.com/downloads/win, `winget install --id Git.Git -e`). Since 1.0.2 the lookup is `scripts/posix_shell.py`, and `statusline.py run_wrapped` uses it too.
+
+### Plugin paths and the stable statusline launcher (checked 2026-11-28, for 1.0.2)
+
+Plugins reference and plugin loading docs, via a web-fetch subagent (quotes as it reported them):
+
+- "`${CLAUDE_PLUGIN_ROOT}` | Absolute path of the plugin's installed version". Installed versions live in `cache/<marketplace>/<plugin>/<version>/` under the plugins root (`~/.claude/plugins`). On update, Claude Code "writes an `.orphaned_at` marker into the previous version directory" and removes it "in a background cleanup 14 days later". So a `statusLine` command that points into a version folder breaks within 14 days of an update.
+- "`${CLAUDE_PLUGIN_DATA}` | `~/.claude/plugins/data/<id>/`, created on first reference and kept across plugin updates." It is deleted on uninstall. Hook processes get it, but Bash tool commands do not, so `statusline.py setup` (run through Bash) cannot rely on it.
+- `statusLine.command` is not listed among the fields where `${...}` is expanded, and the docs say nothing about plugins shipping a statusline. Unverified either way, so navitok does not rely on either.
+- **Decision:** the statusline command runs `~/.navitok/navitok-statusline.py`, which navitok writes only when the user approves `setup --apply`. It runs the plugin root saved in `~/.navitok/plugin_root` (updated by `SessionStart` when the launcher exists). Its fallback, the newest non-orphaned `cache/*/navitok/*/`, relies on the **documented** cache layout and the `.orphaned_at` marker. A `--plugin-dir` session also repoints `plugin_root` to that folder until the next normal session.
+- The once-only "old setup" notice keeps its marker in `${CLAUDE_PLUGIN_DATA}/statusline-notice.json`. Without `CLAUDE_PLUGIN_DATA` there is no notice, so it can never repeat.
+- `icon` in `plugin.json`: "Icon for the plugin's listing in Anthropic's directory. Claude Code doesn't read it." It is a `./` path inside the plugin, set only in `plugin.json` (the validator reports it as unknown in a marketplace entry). The docs give no size or format limit. `claude plugin validate .` passes with it (1.0.2).
+
+### Manual `/usage` reading (1.0.2)
+
+`schedule.py recompute --session-pct/--weekly-pct` saves the reading in `.navitok/usage_manual.json` (`captured_at` epoch seconds, integer precision). `account_usage` returns it whenever it is fresher than its usual choice (fresh snapshot > fresh cache > freshest stale reading). After 10 minutes it is flagged stale like any other reading, but it still wins over an older one.
 
 ## Output trimming hook (checked 2026-11-26, https://code.claude.com/docs/en/hooks)
 

@@ -35,6 +35,7 @@ import estimate  # noqa: E402
 import plan as planmod  # noqa: E402
 import statusline  # noqa: E402
 import usage_read  # noqa: E402
+from posix_shell import find_shell  # noqa: E402,F401  (re-exported: doctor.find_shell)
 import graphify as gfy  # noqa: E402
 import superpowers as spw  # noqa: E402
 
@@ -93,28 +94,6 @@ GIT_FOR_WINDOWS = ["install Git for Windows (it includes Git Bash): https://git-
                    "$ winget install --id Git.Git -e",
                    "then restart Claude Code; if Git Bash is installed somewhere Claude Code does not "
                    "find it, set CLAUDE_CODE_GIT_BASH_PATH to its bash.exe"]
-
-
-def find_shell(which=shutil.which, env=None, nt=None):
-    """Path of the POSIX shell Claude Code would run hook and statusline commands
-    in, or None. On Windows that is Git Bash (hooks docs): CLAUDE_CODE_GIT_BASH_PATH,
-    then sh/bash on PATH (never System32's bash.exe, which is WSL), then the
-    bash.exe next to git.exe."""
-    env = os.environ if env is None else env
-    nt = (os.name == "nt") if nt is None else nt
-    if not nt:
-        return which("sh")
-    cand = [env.get("CLAUDE_CODE_GIT_BASH_PATH"), which("sh"), which("bash")]
-    git = which("git")
-    if git:  # ...\Git\cmd\git.exe or ...\Git\mingw64\bin\git.exe
-        for up in Path(git).parents:
-            if up.name.lower() == "git":
-                cand.append(str(up / "bin" / "bash.exe"))
-                break
-    for c in cand:
-        if c and "system32" not in c.lower() and Path(c).is_file():
-            return c
-    return None
 
 
 def _run_sh(sh):
@@ -191,7 +170,10 @@ def statusline_state(project_dir, home):
         cfg = _read_json(f)
         sl = cfg.get("statusLine") if cfg else None
         if isinstance(sl, dict) and sl.get("command"):
-            return ("navitok" if statusline.is_navitok(sl["command"]) else "custom"), f
+            cmd = sl["command"]
+            if statusline.is_launcher(cmd):
+                return "navitok", f
+            return ("navitok-old" if statusline.is_navitok(cmd) else "custom"), f
     return "none", None
 
 
@@ -199,9 +181,11 @@ def check_statusline(project_dir, home):
     state, f = statusline_state(project_dir, home)
     detail = {"navitok": f"navitok's statusline ({f})",
               "custom": f"your own statusline, not wrapped yet ({f})",
+              "navitok-old": f"navitok's statusline at a plugin version folder; an update breaks it ({f})",
               "none": "no statusline configured"}[state]
     fix = [f"$ {_script('statusline.py')} setup",
            ("wraps yours (it stays first); " if state == "custom" else "")
+           + ("switches it to the stable launcher; " if state == "navitok-old" else "")
            + "shows the change, writes nothing; after you approve it, the same command with "
            "--apply (keeps a backup)"]
     return _row("statusline", "Statusline", state == "navitok", detail,
@@ -296,7 +280,8 @@ def wizard(project_dir=".", plan=None, mode=None, trim=None, statusline_on=None,
         if state == "navitok":
             lines.append("The navitok statusline is already configured.")
         else:
-            code, msg = statusline.setup(Path(home) / ".claude" / "settings.json", apply=False)
+            code, msg = statusline.setup(Path(home) / ".claude" / "settings.json", apply=False,
+                                         home=Path(home) / ".navitok")
             lines.append("Statusline: this change is proposed, not made:")
             lines.append(msg)
     return lines

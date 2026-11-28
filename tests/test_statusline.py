@@ -1,6 +1,7 @@
 """Tests for scripts/statusline.py (synthetic statusline JSON and settings only)."""
 
 import json
+import os
 import shlex
 import subprocess
 import sys
@@ -186,6 +187,21 @@ class Wrap(Base):
         line = sl.render(raw(payload(self.root)), wrap=self.py("import sys; sys.exit(3)"), now=NOW)
         self.assertTrue(line.startswith("v0.3 "))
 
+    def test_windows_uses_the_doctor_shell_lookup(self):
+        # 1.0.2: Git Bash found by find_shell (e.g. only via git.exe), not only on PATH.
+        from unittest import mock
+        import posix_shell
+        seen = {}
+
+        def fake_run(args, **kw):
+            seen["args"] = args
+            return subprocess.CompletedProcess(args, 0, stdout=b"mine\n")
+        with mock.patch.object(sl.os, "name", "nt"), \
+                mock.patch.object(posix_shell, "find_shell", return_value="C:/Git/bin/bash.exe"), \
+                mock.patch.object(sl.subprocess, "run", fake_run):
+            self.assertEqual(sl.run_wrapped("my-line", b"{}"), "mine")
+        self.assertEqual(seen["args"], ["C:/Git/bin/bash.exe", "-c", "my-line"])
+
     def test_multiline_user_output(self):
         self.schedule()
         line = sl.render(raw(payload(self.root)), wrap=self.py("print('a'); print('b')"), now=NOW)
@@ -195,8 +211,13 @@ class Wrap(Base):
 
 class Setup(unittest.TestCase):
     def setUp(self):
+        from unittest import mock
         self._tmp = tempfile.TemporaryDirectory()
         self.path = Path(self._tmp.name) / "Ü" / "settings.json"
+        self.home = Path(self._tmp.name) / "hömé" / ".navitok"
+        patcher = mock.patch.object(sl, "navitok_home", return_value=self.home)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def tearDown(self):
         self._tmp.cleanup()
@@ -237,6 +258,70 @@ class Setup(unittest.TestCase):
         sl.setup(self.path, apply=True, action="remove")
         self.assertEqual(self.settings()["statusLine"], orig)
 
+    def test_setup_writes_the_stable_launcher(self):
+        sl.setup(self.path, apply=True)
+        cmd = self.settings()["statusLine"]["command"]
+        self.assertTrue(sl.is_launcher(cmd))
+        self.assertIn(str(self.home / sl.LAUNCHER_NAME).replace(chr(92), "/"), cmd)
+        self.assertEqual((self.home / sl.ROOT_FILE).read_text(encoding="utf-8").strip(), str(sl.plugin_root()))
+        self.assertEqual((self.home / sl.LAUNCHER_NAME).read_bytes(),
+                         (ROOT / "scripts" / "statusline_launcher.py").read_bytes())
+        sl.setup(self.path, apply=True, action="remove")
+        self.assertFalse((self.home / sl.LAUNCHER_NAME).exists())
+
+    def test_old_versioned_command_is_switched_and_keeps_wrap(self):
+        self.path.parent.mkdir(parents=True)
+        old = ("/usr/bin/python3 /h/.claude/plugins/cache/navitok/navitok/1.0.1/scripts/statusline.py"
+               " --wrap 'my-line --x'")
+        self.path.write_text(json.dumps({"statusLine": {"type": "command", "command": old}}), encoding="utf-8")
+        _, text = sl.setup(self.path)
+        self.assertIn("stable launcher", text)
+        sl.setup(self.path, apply=True)
+        new = self.settings()["statusLine"]["command"]
+        self.assertTrue(sl.is_launcher(new))
+        self.assertEqual(sl.unwrap(new), "my-line --x")
+
+    def test_launcher_runs_in_sh_and_falls_back_to_the_cache(self):
+        import shutil
+        if not shutil.which("sh"):
+            self.skipTest("sh not available")
+        sl.install_launcher(self.home)
+        cmd = sl.navitok_command(wrap="echo mine", home=self.home)
+        r = subprocess.run(["sh", "-c", cmd], input=b"{}", capture_output=True, timeout=30)
+        self.assertEqual(r.stdout.decode("utf-8").strip(), "mine", r.stderr)
+        # A stale plugin_root (old version folder deleted): nothing found -> silent, exit 0.
+        (self.home / sl.ROOT_FILE).write_text(str(Path(self._tmp.name) / "gone"), encoding="utf-8")
+        r = subprocess.run([sys.executable, str(self.home / sl.LAUNCHER_NAME)], input=b"{}",
+                           capture_output=True, timeout=30, env=dict(os.environ, HOME=self._tmp.name,
+                                                                     USERPROFILE=self._tmp.name))
+        self.assertEqual((r.returncode, r.stdout), (0, b""))
+        # ...but a navitok version in Claude Code's plugin cache is found.
+        ver = Path(self._tmp.name) / ".claude" / "plugins" / "cache" / "navitok" / "navitok" / "9.9.9"
+        shutil.copytree(ROOT / "scripts", ver / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
+        r = subprocess.run([sys.executable, str(self.home / sl.LAUNCHER_NAME), "--wrap", "echo cached"],
+                           input=b"{}", capture_output=True, timeout=30,
+                           env=dict(os.environ, HOME=self._tmp.name, USERPROFILE=self._tmp.name))
+        self.assertEqual(r.stdout.decode("utf-8").strip(), "cached", r.stderr)
+
+    def test_refresh_updates_root_and_notices_old_setups_once(self):
+        data = Path(self._tmp.name) / "data"
+        old_root = Path(self._tmp.name) / "cache" / "navitok" / "navitok" / "1.0.1"
+        sl.install_launcher(self.home)
+        (self.home / sl.ROOT_FILE).write_text(str(old_root) + "\n", encoding="utf-8")
+        self.assertIsNone(sl.refresh(settings_path=self.path, data_dir=data))  # no settings: silent
+        self.assertEqual((self.home / sl.ROOT_FILE).read_text(encoding="utf-8").strip(), str(sl.plugin_root()))
+        self.path.parent.mkdir(parents=True)
+        cmd = f"python {(old_root / 'scripts' / 'statusline.py').as_posix()}"
+        self.path.write_text(json.dumps({"statusLine": {"command": cmd}}), encoding="utf-8")
+        line = sl.refresh(settings_path=self.path, data_dir=data)
+        self.assertIn("1.0.1", line)
+        self.assertIn("/navitok:setup", line)
+        self.assertIsNone(sl.refresh(settings_path=self.path, data_dir=data))  # once per state
+        self.assertIsNone(sl.refresh(settings_path=self.path, data_dir=None))  # no data dir: silent
+        here = f"python {(sl.plugin_root() / 'scripts' / 'statusline.py').as_posix()}"
+        self.path.write_text(json.dumps({"statusLine": {"command": here}}), encoding="utf-8")
+        self.assertIsNone(sl.refresh(settings_path=self.path, data_dir=Path(self._tmp.name) / "d2"))
+
     def test_invalid_settings_untouched(self):
         self.path.parent.mkdir(parents=True)
         self.path.write_text("[1, 2]", encoding="utf-8")
@@ -265,7 +350,9 @@ class Cli(Base):
         if not shutil.which("sh"):
             self.skipTest("sh not available")
         self.schedule()
-        r = subprocess.run(["sh", "-c", sl.navitok_command()], input=raw(payload(self.root)),
+        home = Path(self._tmp.name) / "launcher-home"
+        sl.install_launcher(home)
+        r = subprocess.run(["sh", "-c", sl.navitok_command(home=home)], input=raw(payload(self.root)),
                            capture_output=True, timeout=30)
         self.assertTrue(r.stdout.decode("utf-8").startswith("v0.3 "), r.stderr)
 

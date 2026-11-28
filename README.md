@@ -41,7 +41,7 @@ Read this before you rely on navitok.
 
 - **Superpowers and Graphify are not installed with navitok.** navitok works with them only if you install them yourself. `/navitok:setup` shows which ones are missing and the command for each.
 - **Install once, plan once per project.** The plugin is installed once. Then run `/navitok:plan` once in each project: it creates the project's `.navitok/` folder. The hooks do nothing in a project without a `.navitok/` folder. `/navitok:setup` is optional and mainly useful on the first run.
-- **Statusline: set up once, again after each plugin update.** `/navitok:setup` shows the statusline change first and applies it only if you approve. The setting points at the folder of the plugin version you have now, so after a plugin update run the statusline step of `/navitok:setup` again.
+- **Statusline: set up once.** `/navitok:setup` shows the statusline change first and applies it only if you approve. Since 1.0.2 the setting runs a small launcher, `~/.navitok/navitok-statusline.py`, which follows plugin updates by itself. If you set it up with 1.0.0 or 1.0.1, the setting still points at that version's folder, which Claude Code deletes 14 days after an update. navitok says so once at session start; run the statusline step of `/navitok:setup` again to switch.
 - **Learning is per project.** Each new project starts from the built-in seed. The seed comes from the maintainer's data: one person, the Pro plan, one project. Learning across projects is planned for v1.1.
 - **Max 5x and Max 20x are not measured yet.** Their multipliers are nominal (a fifth and a twentieth of Pro), so estimates on those plans are rougher until your own history calibrates them.
 - **Windows needs Git for Windows (Git Bash)** for the hooks and the statusline (see Install).
@@ -95,6 +95,10 @@ Full sample roadmaps for Pro (strict) and Max 5x (flex) are in [`examples/`](exa
 
 Real output for a freshly planned sample project, with 38% of the session and 31% of the week used:
 
+![navitok statusline segment](docs/images/statusline.svg)
+
+The image is a render of the real text output below, not a screen capture.
+
 ```text
 v0.1 ▓▓░░░ 38% · fits · week 31% · cold start
 ```
@@ -109,6 +113,10 @@ The statusline segment shows the current release, session used, whether the next
 ## Terminal panel
 
 A live view of your releases, session and weekly usage, external usage and calibration, for a second terminal. It costs zero tokens and reads local files only. One real frame (`watch.py --once`) for the same sample project, with the clock and reset-time lines left out:
+
+![navitok terminal panel, one frame](docs/images/panel.svg)
+
+The image is rendered from the same real frame (text below). `python docs/images/generate.py` regenerates both images and the plugin icon.
 
 ```text
 navitok · cli-todo
@@ -193,7 +201,7 @@ The estimates started out 2–10× too high and have stayed inside their range s
 ## Contributing
 
 - Scripts use the **Python 3.10+ standard library only** (including `curses` for the panel). Do not add dependencies.
-- Tests: `python3 -m unittest discover -s tests -v` (`python` on Windows).
+- Tests: `python3 -m unittest discover -s tests -v` (`python` on Windows). CI runs them on Windows, Linux and macOS with Python 3.10 and the latest 3.x (`.github/workflows/tests.yml`).
 - Local plugin testing: `claude --plugin-dir .`, then `/reload-plugins` after changes.
 - Hooks and the statusline must be fast. They read local files only, make no network calls, and stay silent unless something changed.
 - Claude Code's hook events, statusline fields and plugin manifest fields change over time. Check the official docs before using one, and record what you find in [`docs/data-sources.md`](docs/data-sources.md). Undocumented sources are allowed only behind an adapter with a fallback, marked unstable there.

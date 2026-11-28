@@ -143,7 +143,7 @@ Set it up **only when the user asks for it**, and change their settings **only a
 3. Only on an explicit yes, run the same command with `--apply`. It keeps a backup (`settings.json.navitok-backup`).
 4. To undo: `statusline.py remove` to show the change, then `remove --apply` after approval. This restores the user's own command.
 
-The command points at this plugin version's path, so after a plugin update run `setup` again (it shows the change, then needs approval). On Windows it needs Git Bash, like the hooks.
+Since 1.0.2 the command runs a small launcher, `~/.navitok/navitok-statusline.py`. `setup --apply` writes it, and the SessionStart hook keeps it pointed at the current plugin version, so plugin updates no longer break the statusline. If a SessionStart line says the setting still points at another navitok version, tell the user once and offer `/navitok:setup`: the same `setup` command shows the switch, and `--apply` runs only after approval. On Windows the statusline needs Git Bash, like the hooks.
 
 ## Terminal panel
 

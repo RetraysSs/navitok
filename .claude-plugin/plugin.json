@@ -1,10 +1,11 @@
 {
   "name": "navitok",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Plans projects into releases that fit your 5-hour session and weekly usage limits, keeps the schedule current, and calibrates its estimates from your history.",
   "author": {
     "name": "RetraysSs"
   },
   "license": "MIT",
+  "icon": "./assets/icon.png",
   "keywords": ["planning", "usage", "limits", "roadmap", "sessions"]
 }

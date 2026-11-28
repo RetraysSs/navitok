@@ -18,6 +18,13 @@
       settings.json. An existing statusline is wrapped, never replaced. --apply
       is only run after the user explicitly approved the shown change; it keeps
       a backup next to the file. `remove` restores the wrapped command.
+      Since 1.0.2 the command runs ~/.navitok/navitok-statusline.py, a launcher
+      whose path survives plugin updates (see statusline_launcher.py); setup
+      writes it, and switches an older navitok command to it.
+
+  statusline.py refresh
+      SessionStart hook: updates the launcher's saved plugin root, and prints
+      one line when the setting still points at another version's folder.
 
       When the context reaches `context_hint_tokens` (default 150k, in
       .navitok/config.json; 0 or false turns it off), it adds
@@ -186,8 +193,10 @@ def run_wrapped(cmd, raw):
     # Windows), so run the wrapped command the same way, not through cmd.exe.
     args, shell = cmd, True
     if os.name == "nt":
-        import shutil
-        sh = shutil.which("sh") or shutil.which("bash")  # sh first: System32 bash.exe is WSL
+        # Same lookup as the doctor's shell check (1.0.2): CLAUDE_CODE_GIT_BASH_PATH,
+        # sh/bash on PATH (never System32's WSL bash), then Git's own bin/bash.exe.
+        from posix_shell import find_shell
+        sh = find_shell()
         if sh:
             args, shell = [sh, "-c", cmd], False
     try:
@@ -235,13 +244,68 @@ def _q(path):
     return shlex.quote(str(path).replace("\\", "/"))
 
 
-def navitok_command(wrap=None):
-    cmd = f"{_q(sys.executable)} {_q(Path(__file__).resolve())}"
+LAUNCHER_NAME = "navitok-statusline.py"  # in ~/.navitok/, stable across plugin updates (1.0.2)
+ROOT_FILE = "plugin_root"
+NOTICE_FILE = "statusline-notice.json"
+
+
+def navitok_home():
+    return Path(os.path.expanduser("~")) / ".navitok"
+
+
+def plugin_root():
+    return Path(__file__).resolve().parent.parent
+
+
+def launcher_path(home=None):
+    return Path(home or navitok_home()) / LAUNCHER_NAME
+
+
+def _write_text(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8", newline="\n")
+    os.replace(tmp, path)
+
+
+def install_launcher(home=None, root=None):
+    """Write the launcher and the current plugin root. Returns True if anything changed."""
+    home, root = Path(home or navitok_home()), Path(root or plugin_root())
+    src = (root / "scripts" / "statusline_launcher.py").read_text(encoding="utf-8")
+    changed = False
+    for path, text in ((launcher_path(home), src), (home / ROOT_FILE, str(root) + "\n")):
+        try:
+            same = path.read_text(encoding="utf-8") == text
+        except OSError:
+            same = False
+        if not same:
+            _write_text(path, text)
+            changed = True
+    return changed
+
+
+def navitok_command(wrap=None, home=None):
+    cmd = f"{_q(sys.executable)} {_q(launcher_path(home))}"
     return cmd + (f" --wrap {shlex.quote(wrap)}" if wrap else "")
 
 
 def is_navitok(cmd):
-    return isinstance(cmd, str) and "statusline.py" in cmd and "navitok" in cmd.lower()
+    return isinstance(cmd, str) and "statusline" in cmd and ".py" in cmd and "navitok" in cmd.lower()
+
+
+def is_launcher(cmd):
+    return is_navitok(cmd) and LAUNCHER_NAME in cmd
+
+
+def configured_script(cmd):
+    """The versioned statusline.py path inside an old-style (pre-1.0.2) command, or None."""
+    if not is_navitok(cmd) or is_launcher(cmd):
+        return None
+    try:
+        args = shlex.split(cmd)
+    except ValueError:
+        return None
+    return next((Path(a) for a in args if a.replace("\\", "/").endswith("scripts/statusline.py")), None)
 
 
 def unwrap(cmd):
@@ -253,7 +317,7 @@ def unwrap(cmd):
     return args[args.index("--wrap") + 1] if "--wrap" in args[:-1] else None
 
 
-def plan_change(settings, action="setup"):
+def plan_change(settings, action="setup", home=None):
     """(new statusLine or None to delete, message). Pure."""
     cur = settings.get("statusLine") if isinstance(settings.get("statusLine"), dict) else None
     cur_cmd = cur.get("command") if cur else None
@@ -265,27 +329,37 @@ def plan_change(settings, action="setup"):
             new = dict(cur, command=orig)
             return new, f"Restore your own statusline command: {orig}"
         return None, "Remove the navitok statusline (you had none before)."
-    if is_navitok(cur_cmd):
+    if is_launcher(cur_cmd):
         return cur, "The navitok statusline is already configured. Nothing to change."
+    if is_navitok(cur_cmd):
+        new = dict(cur, command=navitok_command(wrap=unwrap(cur_cmd), home=home))
+        return new, ("Switch the navitok statusline to the stable launcher, so plugin updates "
+                     "no longer break it. Your own wrapped command, if any, is kept.")
     if cur_cmd:
-        new = dict(cur, command=navitok_command(wrap=cur_cmd))
+        new = dict(cur, command=navitok_command(wrap=cur_cmd, home=home))
         return new, ("Wrap your existing statusline: its output stays first, navitok's segment is "
                      "appended after ' │ '.")
-    return {"type": "command", "command": navitok_command(), "padding": 0}, "Add the navitok statusline."
+    return {"type": "command", "command": navitok_command(home=home), "padding": 0}, "Add the navitok statusline."
 
 
-def setup(settings_path=None, apply=False, action="setup"):
+def setup(settings_path=None, apply=False, action="setup", home=None):
     path = Path(settings_path) if settings_path else default_settings_path()
+    home = Path(home or navitok_home())
     exists = path.exists()
     settings = _read_json(path) if exists else {}
     if exists and settings is None:
         return 2, f"{path} is not a JSON object; not touching it."
-    new, msg = plan_change(settings, action)
+    new, msg = plan_change(settings, action, home)
     old = settings.get("statusLine")
     if new == old:
+        if apply and action == "setup" and is_launcher((new or {}).get("command")) and install_launcher(home):
+            msg += f"\nLauncher refreshed: {launcher_path(home)}"
         return 0, msg
     lines = [msg, f"File: {path}", "Current statusLine: " + json.dumps(old, ensure_ascii=False),
              "New statusLine:     " + json.dumps(new, ensure_ascii=False)]
+    if action == "setup":
+        lines.append(f"Also writes the launcher {launcher_path(home)} and {home / ROOT_FILE} "
+                     "(the current plugin folder, kept up to date at session start).")
     if not apply:
         lines.append("Nothing written. Run again with --apply only after the user approves this change.")
         return 0, "\n".join(lines)
@@ -302,12 +376,57 @@ def setup(settings_path=None, apply=False, action="setup"):
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(out, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     os.replace(tmp, path)
+    if action == "setup":
+        install_launcher(home)
+    else:
+        for f in (launcher_path(home), home / ROOT_FILE):
+            f.unlink(missing_ok=True)
     lines.append("Written. The statusline picks it up on its next refresh.")
     return 0, "\n".join(lines)
 
 
+# --- SessionStart: keep the launcher current, flag old setups (1.0.2) ---------------
+
+def refresh(home=None, root=None, settings_path=None, data_dir=None):
+    """Run by the SessionStart hook. Silent, except for one line (for Claude's
+    context) when the statusLine still points at a plugin version folder other
+    than the running one. That line is shown once per configured command and
+    plugin root, remembered in the plugin's data folder (CLAUDE_PLUGIN_DATA);
+    without that folder nothing is printed. Writes only navitok's own files."""
+    home, root = Path(home or navitok_home()), Path(root or plugin_root())
+    if launcher_path(home).is_file():
+        install_launcher(home, root)
+    data_dir = data_dir or os.environ.get("CLAUDE_PLUGIN_DATA")
+    settings = _read_json(Path(settings_path) if settings_path else default_settings_path()) or {}
+    sl = settings.get("statusLine") if isinstance(settings.get("statusLine"), dict) else {}
+    script = configured_script(sl.get("command"))
+    if script is None or not data_dir:
+        return None
+    try:
+        if script.resolve() == (root / "scripts" / "statusline.py").resolve():
+            return None
+    except OSError:
+        pass
+    key = {"command": sl.get("command"), "root": str(root)}
+    marker = Path(data_dir) / NOTICE_FILE
+    if _read_json(marker) == key:
+        return None
+    _write_text(marker, json.dumps(key))
+    return ("navitok: the statusline setting points at another navitok version "
+            f"({script.parent.parent.name}); plugin updates will break it. Tell the user once: "
+            "`/navitok:setup` can switch it to the stable launcher (shown first, applied only on approval).")
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["refresh"]:
+        try:
+            line = refresh()
+            if line:
+                sys.stdout.buffer.write((line + "\n").encode("utf-8"))
+        except Exception:
+            pass
+        return 0
     if argv and argv[0] in ("setup", "remove"):
         import argparse
         for stream in (sys.stdout, sys.stderr):

@@ -68,6 +68,25 @@ class HookSessionTest(unittest.TestCase):
         self.assertIn("prompt_input_exit", r["notes"])
         self.assertFalse(any((self.nav / "sessions").glob("*.json")))
 
+    def test_navitok_created_mid_session_counts_from_first_message(self):
+        # 1.0.2: no SessionStart snapshot (.navitok/ did not exist yet). The first
+        # Stop must not become the start, or the session records 0 local tokens.
+        with open(self.transcript, "a", encoding="utf-8") as f:
+            f.write(msg(1, 100) + "\n")
+        self.set_cache(30, 50, T0 + timedelta(minutes=5))
+        hs.on_stop(self.payload, self.nav, now=T0 + timedelta(minutes=5), cache_path=self.cache)
+        with open(self.transcript, "a", encoding="utf-8") as f:
+            f.write(msg(2, 50) + "\n")
+        hs.on_stop(self.payload, self.nav, now=T0 + timedelta(minutes=6), cache_path=self.cache)
+        hs.on_end(self.payload, self.nav, now=T0 + timedelta(minutes=7), cache_path=self.cache)
+        [r] = self.history()
+        self.assertEqual(ledger.validate(r), [])
+        self.assertEqual(r["local_tokens"]["output"], 160)  # all three messages
+        self.assertEqual(r["ts_start"], "2026-01-01T10:00:00Z")  # the transcript's first message
+        self.assertIsNone(r["account_session_pct_start"])  # unknown, not faked
+        self.assertEqual(r["account_session_pct_end"], 30)
+        self.assertIn("start: no account reading", r["notes"])
+
     def test_resume_keeps_original_start(self):
         self.set_cache(10, 10, T0)
         hs.on_start(self.payload, self.nav, now=T0, cache_path=self.cache)

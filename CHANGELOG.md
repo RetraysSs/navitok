@@ -3,6 +3,25 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.0.2] - 2026-11-28
+
+A patch for current users: the statusline survives plugin updates, two 1.0.0 limitations are fixed, and CI runs on Windows, Linux and macOS.
+
+### Added
+
+- **Stable statusline launcher.** `statusline.py setup --apply` now writes `~/.navitok/navitok-statusline.py` (a copy of `scripts/statusline_launcher.py`) and `~/.navitok/plugin_root`, and points `statusLine` at the launcher. The plugin's own folder changes with every version: Claude Code keeps one cache folder per version and removes the old one 14 days after an update, so a statusline that pointed into it stopped working. The launcher runs the plugin root saved next to it. If that folder is gone, it runs the newest navitok in `~/.claude/plugins/cache` that is not marked `.orphaned_at`. If it finds neither, it prints nothing. The `SessionStart` hook keeps `plugin_root` current, but only when the launcher exists. Setup switches an older navitok command to the launcher and keeps the user's wrapped command. `remove` deletes both files. 4 new tests, including runs in `sh` and from a fake plugin cache.
+- **One-line notice for old setups.** When the `statusLine` setting still points at another version's `scripts/statusline.py`, `SessionStart` adds one line to Claude's context, suggesting `/navitok:setup` (shown first, applied only on approval). It is shown once for each setting and plugin root, which is remembered in `${CLAUDE_PLUGIN_DATA}`. Without that folder nothing is shown. `/navitok:setup` reports such a setting as a gap ("at a plugin version folder"). 1 new test.
+- **CI.** `.github/workflows/tests.yml` runs the test suite on Windows, Linux and macOS with Python 3.10 and the latest 3.x, on every push and pull request. Nothing is installed.
+- **Curses smoke test** (`tests/test_watch_pty.py`). On Linux and macOS it starts `watch.py` in a pseudo-terminal, waits for the first frame, sends `q` and checks a clean exit in curses mode. It is skipped on Windows.
+- **Plugin icon** (`assets/icon.png`, 512×512, `icon` in `plugin.json`). **README images** of the statusline and the panel (`docs/images/*.svg`). They are rendered from the same real script output as the README text, not screen captures. `python docs/images/generate.py` regenerates all three, using the standard library only.
+
+### Fixed
+
+- **A manual `/usage` reading survives the next prompt.** Without a statusline, `schedule.py recompute --session-pct N` was overwritten at the next prompt by the stale usage cache. The reading is now saved with its time in `.navitok/usage_manual.json`. `usage_read.account_usage` prefers it while it is fresher than the reading it would otherwise choose. 4 new tests.
+- **The first session no longer records 0 tokens** when `/navitok:plan` creates `.navitok/` partway through it. Without a `SessionStart` snapshot, the first `Stop` now starts the session at the transcript's first message with zero tokens. The start account % is left unknown rather than faked. 1 new test.
+- **The wrapped statusline uses the Git Bash lookup.** `statusline.py run_wrapped` on Windows now finds the shell the same way as `/navitok:setup`: `CLAUDE_CODE_GIT_BASH_PATH`, then `sh`/`bash` on `PATH` but not WSL, then Git's own `bin/bash.exe`. `find_shell` moved to `scripts/posix_shell.py`, and `doctor.find_shell` still works. 1 new test.
+- CHANGELOG 1.0.1: a lost backslash in `System32\bash.exe`.
+
 ## [1.0.1] - 2026-11-26
 
 Windows setup, a context-size hint, and repository cleanup. Images and the icon come later.
@@ -10,7 +29,7 @@ Windows setup, a context-size hint, and repository cleanup. Images and the icon 
 ### Added
 
 - **Statusline context hint.** When the session's context reaches 150k tokens, the segment adds `ctx 160k · checkpoint + new session`. Every message re-reads the whole context. In the v1.0a and v1.0b dogfood sprints, one long session cost 6–8M cache-read tokens per sprint. `/navitok:checkpoint` writes the handoff, and a fresh session continues from it. The source is the documented `context_window.total_input_tokens`, with `current_usage` as a fallback. A missing field shows nothing. The threshold is `context_hint_tokens` in `.navitok/config.json` (`0` or `false` turns it off). 5 new tests.
-- **`/navitok:setup` checks for a working POSIX shell** (new required row `shell` in `doctor.py check`). Claude Code runs hooks and the statusline through `sh` on macOS and Linux, and through Git Bash on Windows, with PowerShell as the fallback, where they fail. On Windows it checks `CLAUDE_CODE_GIT_BASH_PATH`, then `sh`/`bash` on `PATH` (not WSL's `System32ash.exe`), then the `bash.exe` next to `git.exe`, and runs `sh -c 'echo ok'`. When it is missing, it links Git for Windows and shows `winget install --id Git.Git -e`. 6 new tests.
+- **`/navitok:setup` checks for a working POSIX shell** (new required row `shell` in `doctor.py check`). Claude Code runs hooks and the statusline through `sh` on macOS and Linux, and through Git Bash on Windows, with PowerShell as the fallback, where they fail. On Windows it checks `CLAUDE_CODE_GIT_BASH_PATH`, then `sh`/`bash` on `PATH` (not WSL's `System32\bash.exe`), then the `bash.exe` next to `git.exe`, and runs `sh -c 'echo ok'`. When it is missing, it links Git for Windows and shows `winget install --id Git.Git -e`. 6 new tests.
 - README Install: Windows needs Git for Windows (Git Bash).
 
 ### Fixed

@@ -199,11 +199,26 @@ def on_start(payload, nav, now=None, cache_path=None):
                        "plan_tasks": plan_tasks(nav)})
 
 
+def start_from_transcript(payload, snap):
+    """Start snapshot for a session whose SessionStart was skipped because
+    `.navitok/` did not exist yet (e.g. `/navitok:plan` created it mid-session).
+    The transcript holds the whole session, so the start is its first message
+    with zero tokens, not this Stop's totals (which would record 0 tokens).
+    The account reading at that time is unknown, so it is left out."""
+    tokens = usage_read.transcript_tokens(payload["transcript_path"]) if payload.get("transcript_path") else None
+    if not tokens:
+        return snap
+    return {"ts": tokens.get("first_ts") or snap["ts"], "account": None,
+            "tokens": {k: 0 for k in ledger.TOKEN_KEYS}, "by_model": {},
+            "model": snap.get("model"), "effort": snap.get("effort"), "from_transcript": True}
+
+
 def on_stop(payload, nav, now=None, cache_path=None):
     path = _state_path(nav, payload.get("session_id"))
     state = _read_json(path) or {"session_id": payload.get("session_id")}
     snap = snapshot(payload, nav, now, cache_path)
-    state.setdefault("start", snap)
+    if "start" not in state:
+        state["start"] = start_from_transcript(payload, snap)
     state.setdefault("helpers", helpers_for(nav.parent))
     state["last"] = snap
     _write_json(path, state)

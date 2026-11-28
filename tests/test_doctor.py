@@ -164,6 +164,14 @@ class Detected(Base):
         self.assertIn("your own statusline", r["detail"])
         self.assertIn("wraps yours", r["fix"][1])
 
+    def test_old_versioned_navitok_statusline_is_a_gap(self):
+        cmd = "python /h/.claude/plugins/cache/navitok/navitok/1.0.1/scripts/statusline.py"
+        self.write(self.home / ".claude" / "settings.json", {"statusLine": {"command": cmd}})
+        r = self.rows()["statusline"]
+        self.assertFalse(r["ok"])
+        self.assertIn("version folder", r["detail"])
+        self.assertIn("stable launcher", r["fix"][1])
+
     def test_project_local_scope_wins(self):
         self.write(self.home / ".claude" / "settings.json", {"statusLine": {"command": "my-line"}})
         cmd = doctor.statusline.navitok_command()

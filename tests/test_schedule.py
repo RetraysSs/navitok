@@ -291,6 +291,23 @@ class Files(unittest.TestCase):
         self.assertIn("no longer fits", r.stdout.decode("utf-8"))
 
 
+    def test_manual_reading_survives_the_next_prompt(self):
+        # 1.0.2: a /usage reading fed by hand must not be replaced at the next prompt
+        # by an older usage cache (no statusline configured).
+        fetched = int((datetime.now(timezone.utc).timestamp() - 3600) * 1000)
+        self.cache.write_text(json.dumps({"cachedUsageUtilization": {"fetchedAtMs": fetched, "utilization": {
+            "five_hour": {"utilization": 10}, "seven_day": {"utilization": 5}}}}), encoding="utf-8")
+        self.assertEqual(sch.main(["recompute", "--project-dir", str(self.root),
+                                   "--session-pct", "80", "--weekly-pct", "10"]), 0)
+        saved = json.loads((self.nav / "usage_manual.json").read_text(encoding="utf-8"))
+        self.assertEqual((saved["session_pct"], saved["weekly_pct"]), (80, 10))
+        self.hook({"cwd": str(self.root), "prompt": "next"})
+        on_disk = json.loads((self.nav / "schedule.json").read_text(encoding="utf-8"))
+        self.assertIn("80", json.dumps(on_disk))
+        r = sch.usage_read.account_usage(self.nav / "usage_snapshot.json", self.cache)
+        self.assertEqual((r["source"], r["session_pct"]), ("manual", 80))
+
+
 class PluginFiles(unittest.TestCase):
     def test_user_prompt_submit_registered(self):
         hooks = json.loads((ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]

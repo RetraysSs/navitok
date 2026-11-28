@@ -169,6 +169,30 @@ class AccountUsageTest(unittest.TestCase):
     def test_no_sources(self):
         self.assertIsNone(ur.account_usage(self.dir / "none.json", self.dir / "none2.json", now=NOW))
 
+    def write_manual(self, age_s, five=40, week=20):
+        ur.save_manual(self.dir / ur.MANUAL_FILE, {"session_pct": five, "weekly_pct": week},
+                       now=NOW - timedelta(seconds=age_s))
+
+    def test_manual_beats_older_stale_cache(self):
+        self.write_cache(age_s=5000)
+        self.write_manual(age_s=900)
+        r = ur.account_usage(self.snap, self.cache, now=NOW)
+        self.assertEqual((r["source"], r["session_pct"], r["weekly_pct"]), ("manual", 40, 20))
+        self.assertEqual(r["age_s"], 900)
+        self.assertTrue(r["stale"])  # still flagged: it is 15 minutes old
+
+    def test_fresher_snapshot_beats_manual(self):
+        self.write_manual(age_s=300)
+        self.write_snapshot(age_s=30)
+        self.assertEqual(ur.account_usage(self.snap, self.cache, now=NOW)["source"], "statusline")
+
+    def test_manual_alone_and_explicit_path(self):
+        self.write_manual(age_s=10)
+        self.assertEqual(ur.account_usage(self.snap, self.dir / "none.json", now=NOW)["source"], "manual")
+        self.assertIsNone(ur.account_usage(None, self.dir / "none.json", now=NOW))
+        r = ur.account_usage(None, self.dir / "none.json", now=NOW, manual_path=self.dir / ur.MANUAL_FILE)
+        self.assertEqual(r["session_pct"], 40)
+
     def test_corrupt_or_unexpected_files(self):
         self.cache.write_text("{not json", encoding="utf-8")
         self.assertIsNone(ur.read_usage_cache(self.cache, now=NOW))

@@ -410,6 +410,9 @@ def main(argv=None):
         if args.session_pct is not None or args.weekly_pct is not None:
             nav = planmod.navitok_dir(args.project_dir)
             reading = _override(usage_read.account_usage(nav / SNAPSHOT_FILE), args.session_pct, args.weekly_pct)
+            # Persist it: the next UserPromptSubmit hook must not replace it with an
+            # older cached reading (1.0.2).
+            usage_read.save_manual(usage_read.manual_path_for(nav / SNAPSHOT_FILE), reading)
         sched, line = recompute(args.project_dir, reading=reading)
         print(line or "No change in fit status.")
         print(render_section(sched))

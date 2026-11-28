@@ -1,0 +1,28 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  unittest:
+    name: ${{ matrix.os }} / Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.10", "3.x"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      # Standard library only: nothing to install. On Linux and macOS this
+      # includes the curses smoke test (tests/test_watch_pty.py), which starts
+      # watch.py in a pseudo-terminal and quits it; Windows skips it.
+      - name: Run tests
+        run: python -m unittest discover -s tests -v
