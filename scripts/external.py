@@ -64,23 +64,49 @@ def weighted_tokens(record):
     return total if total > 0 else None
 
 
+def _parts_delta(parts, key):
+    s, e = f"account_{key}_pct_start", f"account_{key}_pct_end"
+    total = 0.0
+    for p in parts:
+        if not (isinstance(p, dict) and _num(p.get(s)) and _num(p.get(e))) or p[e] < p[s]:
+            return None
+        total += p[e] - p[s]
+    return total
+
+
 def account_delta(record, key="session"):
     """Account-wide change over the session, or None. A record split into
-    `parts` (a window reset mid-session) sums its parts. A drop means a reset
-    that the record does not explain, so the delta is unknown."""
+    `parts` (a late baseline, or a window reset mid-session) sums its parts;
+    parts win over the top-level fields because they were measured in one
+    window each. A drop means a reset that the record does not explain, so
+    the delta is unknown."""
+    parts = record.get("parts")
+    if isinstance(parts, list) and parts:
+        d = _parts_delta(parts, key)
+        if d is not None:
+            return d
     s, e = f"account_{key}_pct_start", f"account_{key}_pct_end"
     if _num(record.get(s)) and _num(record.get(e)):
         d = record[e] - record[s]
         return float(d) if d >= 0 else None
+    return None
+
+
+def usage_pair(record):
+    """(account session % delta, weighted tokens) measured over the same span,
+    or (None, None). Parts carry their own tokens (1.0.3: a late baseline or a
+    mid-session reset), so they are used whenever every part has both."""
     parts = record.get("parts")
     if isinstance(parts, list) and parts:
-        total = 0.0
-        for p in parts:
-            if not (isinstance(p, dict) and _num(p.get(s)) and _num(p.get(e))) or p[e] < p[s]:
-                return None
-            total += p[e] - p[s]
-        return total
-    return None
+        d = _parts_delta(parts, "session")
+        ws = [(weighted_tokens(p) or 0.0) if isinstance(p, dict) and isinstance(p.get("local_tokens"), dict)
+              else None for p in parts]
+        if d is not None and all(w is not None for w in ws) and sum(ws) > 0:
+            return d, sum(ws)
+    s, e = "account_session_pct_start", "account_session_pct_end"
+    if _num(record.get(s)) and _num(record.get(e)) and record[e] >= record[s]:
+        return float(record[e] - record[s]), weighted_tokens(record)
+    return None, None
 
 
 def pct_per_token(records):
@@ -90,7 +116,7 @@ def pct_per_token(records):
     for r in records:
         if r.get("outlier") is True:
             continue
-        d, w = account_delta(r), weighted_tokens(r)
+        d, w = usage_pair(r)
         if d is None or w is None:
             continue
         if _num(r.get("external_pct")):

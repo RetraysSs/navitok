@@ -11,8 +11,17 @@ would block Claude from stopping.
   end    combine start + latest into one ledger record and append it.
          SessionEnd has a ~1.5 s budget, so the transcript is not re-read here.
 
-On start, sessions left over without a SessionEnd (crash, kill) are flushed
-as records with ended_cleanly=false.
+On start, sessions left over without a SessionEnd (crash, kill, window
+closed) are flushed as records with ended_cleanly=false.
+
+1.0.3: SessionStart runs before the statusline has drawn, so its account
+reading is usually the previous session's snapshot. A start reading from a
+5-hour window that has already reset is dropped. Every Stop with a fresh
+reading extends a "segment" (fresh reading + token totals at that moment);
+the first one is the late baseline when the start reading is missing or from
+another window, and a window reset mid-session opens a new segment. The
+segments become the record's `parts`, so the session still yields a usage
+pair for calibration. Records with no tokens and no tasks are not written.
 """
 
 from __future__ import annotations
@@ -132,6 +141,77 @@ def _pct(reading, key):
     return reading.get(key) if reading else None
 
 
+RESET_TOLERANCE_S = 300  # resets_at of one window may jitter by a few seconds
+
+
+def _fresh(reading):
+    return (bool(reading) and not reading.get("stale") and not reading.get("expired")
+            and isinstance(reading.get("session_pct"), (int, float)))
+
+
+def _same_window(a, b):
+    """True when readings a (earlier) and b (later) are in one 5-hour window."""
+    ra, rb = usage_read.parse_ts(a.get("session_resets_at")), usage_read.parse_ts(b.get("session_resets_at"))
+    if ra and rb:
+        return abs((ra - rb).total_seconds()) <= RESET_TOLERANCE_S
+    pa, pb = a.get("session_pct"), b.get("session_pct")
+    return isinstance(pa, (int, float)) and isinstance(pb, (int, float)) and pb >= pa
+
+
+def _point(snap):
+    return {"ts": snap.get("ts"), "account": snap.get("account"), "tokens": snap.get("tokens")}
+
+
+def track_segments(state, snap):
+    """Extend or open a measured segment with this Stop's snapshot."""
+    acc = snap.get("account")
+    if not _fresh(acc) or snap.get("tokens") is None:
+        return
+    segs = state.setdefault("segments", [])
+    if segs and _same_window(segs[-1]["last"]["account"], acc):
+        segs[-1]["last"] = _point(snap)
+        return
+    if not segs:
+        start = state.get("start") or {}
+        sa = start.get("account")
+        if (sa and isinstance(sa.get("session_pct"), (int, float)) and start.get("tokens") is not None
+                and _same_window(sa, acc)):
+            segs.append({"start": _point(start), "last": _point(snap), "from_start": True})
+            return
+    segs.append({"start": _point(snap), "last": _point(snap)})
+
+
+def build_parts(state):
+    """The segments as ledger `parts`, or None when they add nothing (one
+    segment that starts at the session start)."""
+    segs = state.get("segments") or []
+    if not segs or (len(segs) == 1 and segs[0].get("from_start")):
+        return None
+    parts = []
+    for seg in segs:
+        a, b = seg["start"], seg["last"]
+        parts.append({"ts_start": a.get("ts"), "ts_end": b.get("ts"),
+                      "account_session_pct_start": _pct(a.get("account"), "session_pct"),
+                      "account_session_pct_end": _pct(b.get("account"), "session_pct"),
+                      "account_weekly_pct_start": _pct(a.get("account"), "weekly_pct"),
+                      "account_weekly_pct_end": _pct(b.get("account"), "weekly_pct"),
+                      "local_tokens": _diff_tokens(b.get("tokens"), a.get("tokens"))})
+    return parts
+
+
+def is_empty(record):
+    """No tokens and no finished tasks: nothing to learn (e.g. a resume that
+    was closed straight away)."""
+    toks = record.get("local_tokens")
+    no_tokens = not isinstance(toks, dict) or not any(toks.get(k) for k in ledger.TOKEN_KEYS)
+    return no_tokens and not record.get("tasks")
+
+
+def _append(record, nav):
+    if not is_empty(record):
+        ledger.append(record, nav / "history.jsonl")
+
+
 def build_record(state, end_reading=None, ended_cleanly=True, reason=None, ts_end=None, tasks=None):
     start = state.get("start") or {}
     last = state.get("last") or start
@@ -146,6 +226,11 @@ def build_record(state, end_reading=None, ended_cleanly=True, reason=None, ts_en
             notes.append(f"{label}: no account reading")
         elif r.get("stale"):
             notes.append(f"{label}: account reading from {r['source']} is stale (age {r['age_s']}s)")
+    if start.get("dropped"):
+        notes.append(f"start: {start['dropped']}")
+    parts = build_parts(state)
+    if parts:
+        notes.append("late baseline" if len(parts) == 1 else f"window reset: {len(parts)} parts")
     if reason:
         notes.append(f"end reason: {reason}")
     sources = {r["source"] for r in (start_account, end_account) if r}
@@ -167,6 +252,7 @@ def build_record(state, end_reading=None, ended_cleanly=True, reason=None, ts_en
         tasks=[{k: v for k, v in t.items() if k != "release"} for t in tasks or []],
         helpers=state.get("helpers") or [],
         notes="; ".join(notes),
+        **({"parts": parts} if parts else {}),
     )
 
 
@@ -186,15 +272,19 @@ def on_start(payload, nav, now=None, cache_path=None):
     for stale in sorted((nav / STATE_DIR).glob("*.json")) if (nav / STATE_DIR).is_dir() else []:
         state = _read_json(stale)
         if state and state.get("session_id") != session_id and state.get("start"):
-            ledger.append(build_record(state, ended_cleanly=False, reason="no SessionEnd"),
-                          nav / "history.jsonl")
+            _append(build_record(state, ended_cleanly=False, reason="no SessionEnd"), nav)
         if not state or state.get("session_id") != session_id:
             stale.unlink(missing_ok=True)
     path = _state_path(nav, session_id)
     if _read_json(path):  # resume/compact of a live session: keep the original start
         return
+    start = snapshot(payload, nav, now, cache_path)
+    if start["account"] and start["account"].get("expired"):
+        # From a 5-hour window that has reset since: not a start value.
+        start["account"] = None
+        start["dropped"] = "account reading from an expired window"
     _write_json(path, {"session_id": session_id,
-                       "start": snapshot(payload, nav, now, cache_path),
+                       "start": start,
                        "helpers": helpers_for(nav.parent),
                        "plan_tasks": plan_tasks(nav)})
 
@@ -221,6 +311,7 @@ def on_stop(payload, nav, now=None, cache_path=None):
         state["start"] = start_from_transcript(payload, snap)
     state.setdefault("helpers", helpers_for(nav.parent))
     state["last"] = snap
+    track_segments(state, snap)
     _write_json(path, state)
 
 
@@ -232,8 +323,8 @@ def on_end(payload, nav, now=None, cache_path=None):
     now = now or _now()
     end_reading = usage_read.account_usage(nav / SNAPSHOT_FILE, cache_path, now=now)
     tasks = finished_tasks(state.get("plan_tasks") or {}, plan_tasks(nav))
-    ledger.append(build_record(state, end_reading, reason=payload.get("reason"), ts_end=usage_read.iso(now),
-                               tasks=tasks), nav / "history.jsonl")
+    _append(build_record(state, end_reading, reason=payload.get("reason"), ts_end=usage_read.iso(now),
+                         tasks=tasks), nav)
     path.unlink(missing_ok=True)
 
 

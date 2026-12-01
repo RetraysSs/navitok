@@ -179,6 +179,9 @@ def _reading(source, session_pct, weekly_pct, session_resets, weekly_resets,
         "age_s": age,
         "precision": precision,
         "stale": age is None or age > MAX_AGE_S,
+        # 1.0.3: the 5-hour window this reading belongs to has already reset,
+        # so its session % says nothing about the current window.
+        "expired": session_resets is not None and session_resets <= now,
     }
 
 

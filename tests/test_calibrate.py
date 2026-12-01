@@ -151,6 +151,27 @@ class External(unittest.TestCase):
         self.assertIsNone(external.account_delta({"account_session_pct_start": 50,
                                                   "account_session_pct_end": 3}))  # unexplained reset
 
+    def test_parts_give_usage_pairs_and_unlock_pct_per_token(self):
+        # 1.0.3: sessions with no usable top-level start (late baseline) or a
+        # mid-session reset still count once their parts carry tokens.
+        toks = {"input": 0, "output": 1000, "cache_read": 0, "cache_write": 0}   # 5000 weighted
+        late = {"account_session_pct_start": None, "account_session_pct_end": 10,
+                "local_tokens": dict(toks, output=5000),
+                "parts": [{"ts_start": "a", "ts_end": "b", "account_session_pct_start": 5,
+                           "account_session_pct_end": 10, "local_tokens": toks}]}
+        reset = {"account_session_pct_start": 56, "account_session_pct_end": 3, "local_tokens": toks,
+                 "parts": [{"account_session_pct_start": 56, "account_session_pct_end": 58,
+                            "local_tokens": dict(toks, output=400)},
+                           {"account_session_pct_start": 0, "account_session_pct_end": 3,
+                            "local_tokens": dict(toks, output=600)}]}
+        self.assertEqual(external.usage_pair(late), (5, 5000))
+        self.assertEqual(external.usage_pair(reset), (5, 5000))
+        self.assertIsNone(external.pct_per_token([late, reset] * 2))     # 4 < 5
+        self.assertAlmostEqual(external.pct_per_token([late, reset] * 2 + [late]), 0.001)
+        # a part without token data falls back to the top-level fields
+        no_tok = dict(late, parts=[dict(late["parts"][0], local_tokens=None)])
+        self.assertEqual(external.usage_pair(no_tok), (None, None))
+
     def test_weekly_profile_and_reserve(self):
         recs = history([6.0] * 10, {9: 10.0})
         for i, r in enumerate(recs):  # weekly rises 1 per session, plus a 3-point gap before #5

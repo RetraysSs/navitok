@@ -36,6 +36,11 @@ if [ "$1" = "trim" ] && trim_off; then
   exit 0
 fi
 
+# UTF-8 mode for every Python started here (1.0.3). The scripts already decode
+# stdin and files as UTF-8; this also covers anything that would otherwise use
+# the Windows ANSI code page (e.g. cp1254), such as a future bare open().
+export PYTHONUTF8=1
+
 dir="$(dirname "$0")/../scripts"
 for py in python3 python; do
   if "$py" -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" </dev/null >/dev/null 2>&1; then

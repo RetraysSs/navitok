@@ -281,6 +281,13 @@ Plugins reference and plugin loading docs, via a web-fetch subagent (quotes as i
 
 `schedule.py recompute --session-pct/--weekly-pct` saves the reading in `.navitok/usage_manual.json` (`captured_at` epoch seconds, integer precision). `account_usage` returns it whenever it is fresher than its usual choice (fresh snapshot > fresh cache > freshest stale reading). After 10 minutes it is flagged stale like any other reading, but it still wins over an older one.
 
+### Session readings and windows (observed 2026-12-01, for 1.0.3)
+
+- At `SessionStart` the statusline has not drawn yet in the new session, so `usage_snapshot.json` is the previous session's last reading. In the real project examined, one start reading was 14 hours old and from a window that had reset since. Each reading now carries `expired` (`session_resets_at` ≤ now); expired readings are never a start value.
+- A window is identified by `session_resets_at`, with 300 s tolerance. When it is unknown (the unstable usage cache may omit it), a lower % than the previous reading counts as a reset.
+- Claude Code names a project's transcript folder by replacing every non-alphanumeric character of the path, including non-ASCII letters, with `-` (`C:\Users\ÜNSAL\Desktop\x` → `C--Users--NSAL-Desktop-x`). navitok does not rebuild that name: hooks receive `transcript_path` in their JSON, so this is not a source of errors. Observed on disk, not documented.
+- With `powershell -Command "... | sh run.sh"`, Windows PowerShell 5.1 re-encodes piped text with `$OutputEncoding` (ASCII), which turns `Ü` into `?`. Claude Code hands stdin straight to the command (no PowerShell pipeline), which was verified to record correctly; the case only matters for hand-written wrappers.
+
 ## Output trimming hook (checked 2026-11-26, https://code.claude.com/docs/en/hooks)
 
 - **`PostToolUse` → `hookSpecificOutput.updatedToolOutput`:** "Replaces the tool's output with the provided value before it is sent to Claude." It works for built-in tools; `updatedMCPToolOutput` is for MCP tools only. It "only changes what Claude sees": the command has already run.

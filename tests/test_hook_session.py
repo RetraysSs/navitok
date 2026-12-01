@@ -11,6 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import hook_session as hs  # noqa: E402
+import external  # noqa: E402
 import ledger  # noqa: E402
 
 T0 = datetime(2026, 1, 1, 10, 0, tzinfo=timezone.utc)
@@ -38,14 +39,23 @@ class HookSessionTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def set_cache(self, five, week, at):
+    def set_cache(self, five, week, at, resets=None):
+        five_hour = {"utilization": five}
+        if resets is not None:
+            five_hour["resets_at"] = resets.isoformat()
         self.cache.write_text(json.dumps({"cachedUsageUtilization": {
             "fetchedAtMs": int(at.timestamp() * 1000),
-            "utilization": {"five_hour": {"utilization": five}, "seven_day": {"utilization": week}}}}),
+            "utilization": {"five_hour": five_hour, "seven_day": {"utilization": week}}}}),
             encoding="utf-8")
 
     def history(self):
         return ledger.read_all(self.nav / "history.jsonl")
+
+    def work(self, i, out, at, payload=None, cache_path=None):
+        """One response: a transcript message, then the Stop hook."""
+        with open(self.transcript, "a", encoding="utf-8") as f:
+            f.write(msg(i, out) + "\n")
+        hs.on_stop(payload or self.payload, self.nav, now=at, cache_path=cache_path or self.cache)
 
     def test_full_session_records_deltas(self):
         self.set_cache(20, 40, T0)
@@ -90,6 +100,7 @@ class HookSessionTest(unittest.TestCase):
     def test_resume_keeps_original_start(self):
         self.set_cache(10, 10, T0)
         hs.on_start(self.payload, self.nav, now=T0, cache_path=self.cache)
+        self.work(1, 5, T0 + timedelta(minutes=1))
         self.set_cache(50, 50, T0 + timedelta(hours=1))
         hs.on_start(self.payload, self.nav, now=T0 + timedelta(hours=1), cache_path=self.cache)
         hs.on_end(self.payload, self.nav, now=T0 + timedelta(hours=1), cache_path=self.cache)
@@ -99,6 +110,7 @@ class HookSessionTest(unittest.TestCase):
     def test_orphaned_session_is_flushed_unclean(self):
         self.set_cache(10, 10, T0)
         hs.on_start(self.payload, self.nav, now=T0, cache_path=self.cache)
+        self.work(1, 5, T0 + timedelta(minutes=1))
         hs.on_start(dict(self.payload, session_id="s2"), self.nav, now=T0, cache_path=self.cache)
         [r] = self.history()
         self.assertEqual(r["session_id"], "s1")
@@ -108,12 +120,122 @@ class HookSessionTest(unittest.TestCase):
     def test_stale_and_missing_readings_are_noted(self):
         self.set_cache(10, 10, T0 - timedelta(hours=2))
         hs.on_start(self.payload, self.nav, now=T0, cache_path=self.cache)
+        self.work(1, 5, T0, cache_path=self.root / "missing.json")
         hs.on_end(self.payload, self.nav, now=T0, cache_path=self.root / "missing.json")
         [r] = self.history()
         self.assertIn("start: account reading from cache is stale", r["notes"])
         self.assertIn("end: no account reading", r["notes"])
         self.assertIsNone(r["account_session_pct_end"])  # not faked from the start reading
         self.assertEqual(r["ts_end"], "2026-01-01T10:00:00Z")
+
+    # ---- 1.0.3: late baseline, window resets, empty records ----
+
+    def test_expired_start_reading_is_dropped_and_late_baseline_measures(self):
+        # SessionStart sees the previous session's snapshot: 56%, from a window
+        # that reset hours ago. It must not become the start value.
+        self.set_cache(56, 21, T0 - timedelta(hours=14), resets=T0 - timedelta(hours=10))
+        hs.on_start(self.payload, self.nav, now=T0, cache_path=self.cache)
+        win = T0 + timedelta(hours=5)
+        self.set_cache(3, 24, T0 + timedelta(minutes=5), resets=win)
+        self.work(1, 100, T0 + timedelta(minutes=5))       # first fresh reading: the baseline
+        self.set_cache(10, 25, T0 + timedelta(minutes=60), resets=win)
+        self.work(2, 40, T0 + timedelta(minutes=60))
+        hs.on_end(self.payload, self.nav, now=T0 + timedelta(minutes=61), cache_path=self.cache)
+        [r] = self.history()
+        self.assertEqual(ledger.validate(r), [])
+        self.assertIsNone(r["account_session_pct_start"])
+        self.assertIn("start: account reading from an expired window", r["notes"])
+        self.assertIn("late baseline", r["notes"])
+        [p] = r["parts"]
+        self.assertEqual((p["account_session_pct_start"], p["account_session_pct_end"]), (3, 10))
+        self.assertEqual(p["local_tokens"]["output"], 40)   # tokens after the baseline only
+        self.assertEqual(r["local_tokens"]["output"], 140)  # the whole session is still recorded
+        d, w = external.usage_pair(r)
+        self.assertEqual(d, 7)
+        self.assertAlmostEqual(w, external.weighted_tokens({"local_tokens": p["local_tokens"]}))
+
+    def test_mid_session_reset_is_measured_as_parts(self):
+        # Like 56 -> 3 in one session: the 5-hour window resets in the middle.
+        win1, win2 = T0 + timedelta(hours=1), T0 + timedelta(hours=6)
+        self.set_cache(56, 21, T0, resets=win1)
+        hs.on_start(self.payload, self.nav, now=T0, cache_path=self.cache)
+        self.set_cache(60, 22, T0 + timedelta(minutes=10), resets=win1)
+        self.work(1, 100, T0 + timedelta(minutes=10))
+        self.set_cache(70, 23, T0 + timedelta(minutes=50), resets=win1)
+        self.work(2, 200, T0 + timedelta(minutes=50))
+        self.set_cache(2, 23, T0 + timedelta(minutes=70), resets=win2)
+        self.work(3, 50, T0 + timedelta(minutes=70))        # first reading after the reset
+        self.set_cache(8, 24, T0 + timedelta(minutes=90), resets=win2)
+        self.work(4, 60, T0 + timedelta(minutes=90))
+        hs.on_end(self.payload, self.nav, now=T0 + timedelta(minutes=91), cache_path=self.cache)
+        [r] = self.history()
+        self.assertEqual(ledger.validate(r), [])
+        self.assertIn("window reset: 2 parts", r["notes"])
+        a, b = r["parts"]
+        self.assertEqual((a["account_session_pct_start"], a["account_session_pct_end"]), (56, 70))
+        self.assertEqual((b["account_session_pct_start"], b["account_session_pct_end"]), (2, 8))
+        self.assertEqual(a["local_tokens"]["output"], 300)
+        self.assertEqual(b["local_tokens"]["output"], 60)
+        self.assertEqual(external.account_delta(r), 20)     # not discarded as 56 -> 8
+        self.assertEqual(external.account_delta(r, "weekly"), 3)
+        self.assertEqual(external.usage_pair(r)[0], 20)
+
+    def test_same_window_start_needs_no_parts(self):
+        win = T0 + timedelta(hours=3)
+        self.set_cache(20, 40, T0, resets=win)
+        hs.on_start(self.payload, self.nav, now=T0, cache_path=self.cache)
+        self.set_cache(26, 41, T0 + timedelta(minutes=30), resets=win)
+        self.work(1, 100, T0 + timedelta(minutes=30))
+        hs.on_end(self.payload, self.nav, now=T0 + timedelta(minutes=31), cache_path=self.cache)
+        [r] = self.history()
+        self.assertNotIn("parts", r)
+        self.assertEqual(external.usage_pair(r)[0], 6)
+
+    def test_resume_without_work_writes_no_duplicate(self):
+        self.set_cache(10, 10, T0)
+        hs.on_start(self.payload, self.nav, now=T0, cache_path=self.cache)
+        self.work(1, 5, T0 + timedelta(minutes=1))
+        hs.on_end(self.payload, self.nav, now=T0 + timedelta(minutes=2), cache_path=self.cache)
+        # `claude --resume` of the same session, closed straight away
+        hs.on_start(self.payload, self.nav, now=T0 + timedelta(hours=2), cache_path=self.cache)
+        hs.on_end(self.payload, self.nav, now=T0 + timedelta(hours=2), cache_path=self.cache)
+        # ... and once more, but this time left without a SessionEnd and flushed
+        hs.on_start(self.payload, self.nav, now=T0 + timedelta(hours=3), cache_path=self.cache)
+        hs.on_start(dict(self.payload, session_id="s2"), self.nav, now=T0 + timedelta(hours=4),
+                    cache_path=self.cache)
+        self.assertEqual(len(self.history()), 1)
+
+    def test_resume_with_work_counts_only_the_new_work(self):
+        self.set_cache(10, 10, T0)
+        hs.on_start(self.payload, self.nav, now=T0, cache_path=self.cache)
+        self.work(1, 5, T0 + timedelta(minutes=1))
+        hs.on_end(self.payload, self.nav, now=T0 + timedelta(minutes=2), cache_path=self.cache)
+        hs.on_start(self.payload, self.nav, now=T0 + timedelta(hours=2), cache_path=self.cache)
+        self.work(2, 70, T0 + timedelta(hours=2, minutes=1))
+        hs.on_end(self.payload, self.nav, now=T0 + timedelta(hours=2, minutes=2), cache_path=self.cache)
+        first, second = self.history()
+        self.assertEqual(second["local_tokens"]["output"], 70)
+
+    def test_replan_keeps_history_and_counts_tasks_done_after_it(self):
+        def write_plan(tasks):
+            (self.nav / "plan.json").write_text(json.dumps({"releases": [
+                {"id": "R1", "tasks": [dict(t, est_pct=[1, 2]) for t in tasks]}]}), encoding="utf-8")
+        write_plan([{"id": "a", "status": "todo"}])
+        self.set_cache(10, 10, T0)
+        hs.on_start(self.payload, self.nav, now=T0, cache_path=self.cache)
+        self.work(1, 5, T0 + timedelta(minutes=1))
+        hs.on_end(self.payload, self.nav, now=T0 + timedelta(minutes=2), cache_path=self.cache)
+        before = (self.nav / "history.jsonl").read_bytes()
+        # /navitok:plan re-price mid-session 2: plan.json rewritten with a new task
+        hs.on_start(dict(self.payload, session_id="s2"), self.nav, now=T0 + timedelta(hours=1),
+                    cache_path=self.cache)
+        write_plan([{"id": "a", "status": "done"}, {"id": "b", "status": "done"}])
+        self.work(2, 5, T0 + timedelta(hours=1, minutes=1), payload=dict(self.payload, session_id="s2"))
+        hs.on_end(dict(self.payload, session_id="s2"), self.nav, now=T0 + timedelta(hours=1, minutes=2),
+                  cache_path=self.cache)
+        self.assertTrue((self.nav / "history.jsonl").read_bytes().startswith(before))
+        first, second = self.history()
+        self.assertEqual(sorted(t["id"] for t in second["tasks"]), ["a", "b"])
 
     def test_end_without_start_does_nothing(self):
         hs.on_end(self.payload, self.nav, now=T0, cache_path=self.cache)
