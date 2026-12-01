@@ -7,7 +7,7 @@ Deterministic, stdlib only, never calls the model.
         remaining = threshold - session used %
         fits      = remaining >= task upper estimate + buffer,  buffer = max(2, max_step)
       Exit 0 FITS, 1 NO-FIT (propose a checkpoint), 3 UNKNOWN (no usage reading),
-      2 error. A stale reading is still checked but flagged.
+      2 error. A reading over 10 min old is still checked but flagged.
   handoff.py write   [--note TEXT]... [--project-dir DIR]
       Write .navitok/HANDOFF.md from plan.json + git: done, next task,
       half-edited (uncommitted) files, last commit. Notes come from Claude.
@@ -129,7 +129,8 @@ def fit_check(plan, cfg, sched, task_id=None):
     detail = (f"{task['id']} needs up to {_fmt(hi)}% + {_fmt(buffer)}% buffer = {_fmt(need)}%, "
               f"{_fmt(remaining)}% left before the {_fmt(threshold)}% threshold "
               f"(session at {_fmt(used)}%)")
-    stale = " Usage reading is stale: ask for /usage if unsure." if out["stale"] else ""
+    stale = (" Last usage reading is over 10 min old: ask for /usage if unsure."
+             if out["stale"] else "")
     if remaining >= need:
         out.update(verdict="FITS", line=f"FITS: {detail}.{stale}")
     else:

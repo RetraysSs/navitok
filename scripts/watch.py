@@ -117,7 +117,7 @@ def gather(project_dir=".", now=None, tz=None):
     if live:
         source = "statusline (live)"
     elif sched.get("usage_source"):
-        source = sched["usage_source"] + (" (stale)" if sched.get("usage_stale") else "")
+        source = sched["usage_source"] + (" (over 10 min old)" if sched.get("usage_stale") else "")
     else:
         source = "none: run /usage, or set up the statusline"
     return {

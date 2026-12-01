@@ -22,6 +22,11 @@ the first one is the late baseline when the start reading is missing or from
 another window, and a window reset mid-session opens a new segment. The
 segments become the record's `parts`, so the session still yields a usage
 pair for calibration. Records with no tokens and no tasks are not written.
+
+1.0.5: when the window resets, the statusline keeps the old window's last
+reading (usage_snapshot_prev.json, with the session's token count at that
+moment). It closes the old window's segment, and it is the end value when
+the end reading comes from a later window than the last segment.
 """
 
 from __future__ import annotations
@@ -183,6 +188,56 @@ def track_segments(state, snap):
     segs.append({"start": _point(snap), "last": _point(snap)})
 
 
+def previous_point(nav, session_id, now=None):
+    """The previous 5-hour window's last statusline reading (1.0.5) as a
+    segment point, when this session saw it and its token count is known."""
+    prev = usage_read.read_previous(nav / usage_read.PREV_FILE, now)
+    if (not prev or prev["session_id"] != session_id or prev["tokens"] is None
+            or not isinstance(prev["reading"].get("session_pct"), (int, float))):
+        return None
+    return {"ts": prev["ts"], "account": prev["reading"], "tokens": prev["tokens"]}
+
+
+def _later(a, b):
+    ta, tb = usage_read.parse_ts(a.get("ts")), usage_read.parse_ts(b.get("ts"))
+    return bool(ta and tb and ta > tb)
+
+
+def close_previous_window(state, point):
+    """Extend the old window's segment up to its last reading, which the
+    statusline kept when the window reset. Without it the segment ends at the
+    last Stop before the reset, and a session that ended before the reset and
+    was read after it had no end value at all (v1.0.4). True if it changed."""
+    if point is None:
+        return False
+    segs = state.get("segments") or []
+    if segs:
+        last = segs[-1]["last"]
+        if _same_window(last["account"], point["account"]) and _later(point, last):
+            segs[-1]["last"] = point
+            return True
+        return False
+    start = state.get("start") or {}
+    sa = start.get("account")
+    if (sa and isinstance(sa.get("session_pct"), (int, float)) and start.get("tokens") is not None
+            and _same_window(sa, point["account"]) and _later(point, start)):
+        state["segments"] = [{"start": _point(start), "last": point, "from_start": True}]
+        return True
+    return False
+
+
+def end_for_window(state, end_reading):
+    """(end reading, note). When the end reading is from a later window than the
+    last measured segment, that segment's last reading is the end value."""
+    segs = state.get("segments") or []
+    if not segs or not end_reading:
+        return end_reading, None
+    last = segs[-1]["last"]
+    if _same_window(last["account"], end_reading):
+        return end_reading, None
+    return last["account"], f"end: last reading before the window reset ({last.get('ts')})"
+
+
 def build_parts(state):
     """The segments as ledger `parts`, or None when they add nothing (one
     segment that starts at the session start)."""
@@ -225,7 +280,8 @@ def _append(record, nav):
     ledger.append(record, nav / "history.jsonl")
 
 
-def build_record(state, end_reading=None, ended_cleanly=True, reason=None, ts_end=None, tasks=None):
+def build_record(state, end_reading=None, ended_cleanly=True, reason=None, ts_end=None, tasks=None,
+                 end_note=None):
     start = state.get("start") or {}
     last = state.get("last") or start
     # Never reuse the start reading as the end reading: that would fake a 0 delta.
@@ -237,6 +293,8 @@ def build_record(state, end_reading=None, ended_cleanly=True, reason=None, ts_en
     for label, r in (("start", start_account), ("end", end_account)):
         if label == "start" and start.get("dropped"):
             notes.append(f"start: {start['dropped']}")
+        elif label == "end" and end_note:
+            notes.append(end_note)
         elif r is None:
             notes.append(f"{label}: no account reading")
         elif r.get("stale"):
@@ -285,7 +343,9 @@ def on_start(payload, nav, now=None, cache_path=None):
     for stale in sorted((nav / STATE_DIR).glob("*.json")) if (nav / STATE_DIR).is_dir() else []:
         state = _read_json(stale)
         if state and state.get("session_id") != session_id and state.get("start"):
-            _append(build_record(state, ended_cleanly=False, reason="no SessionEnd"), nav)
+            close_previous_window(state, previous_point(nav, state.get("session_id"), now))
+            end, note = end_for_window(state, (state.get("last") or {}).get("account"))
+            _append(build_record(state, end, ended_cleanly=False, reason="no SessionEnd", end_note=note), nav)
         if not state or state.get("session_id") != session_id:
             stale.unlink(missing_ok=True)
     path = _state_path(nav, session_id)
@@ -330,6 +390,7 @@ def on_stop(payload, nav, now=None, cache_path=None):
         state["start"] = start_from_transcript(payload, snap)
     state.setdefault("helpers", helpers_for(nav.parent))
     state["last"] = snap
+    close_previous_window(state, previous_point(nav, state["session_id"], now))
     track_segments(state, snap)
     _write_json(path, state)
 
@@ -341,9 +402,11 @@ def on_end(payload, nav, now=None, cache_path=None):
         return
     now = now or _now()
     end_reading = usage_read.account_usage(nav / SNAPSHOT_FILE, cache_path, now=now)
+    close_previous_window(state, previous_point(nav, state.get("session_id"), now))
+    end_reading, note = end_for_window(state, end_reading)
     tasks = finished_tasks(state.get("plan_tasks") or {}, plan_tasks(nav))
     _append(build_record(state, end_reading, reason=payload.get("reason"), ts_end=usage_read.iso(now),
-                         tasks=tasks), nav)
+                         tasks=tasks, end_note=note), nav)
     path.unlink(missing_ok=True)
 
 

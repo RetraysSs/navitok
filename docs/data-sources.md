@@ -288,11 +288,47 @@ Plugins reference and plugin loading docs, via a web-fetch subagent (quotes as i
 - Claude Code names a project's transcript folder by replacing every non-alphanumeric character of the path, including non-ASCII letters, with `-` (`C:\Users\ÜNSAL\Desktop\x` → `C--Users--NSAL-Desktop-x`). navitok does not rebuild that name: hooks receive `transcript_path` in their JSON, so this is not a source of errors. Observed on disk, not documented.
 - With `powershell -Command "... | sh run.sh"`, Windows PowerShell 5.1 re-encodes piped text with `$OutputEncoding` (ASCII), which turns `Ü` into `?`. Claude Code hands stdin straight to the command (no PowerShell pipeline), which was verified to record correctly; the case only matters for hand-written wrappers.
 
+### Previous window's last reading (1.0.5)
+
+- navitok's own file, not a Claude Code source: `.navitok/usage_snapshot_prev.json`. When the statusline sees a new 5-hour window (`five_hour.resets_at` moved by more than 300 s; without it, the old reset time has passed or the % dropped), it moves the old snapshot there instead of losing it. The file is replaced only at the next reset.
+- It keeps the reading, its time (`captured_at`), the `session_id` that saw it, and that session's token totals up to that time (`tokens`, `by_model`). The totals are summed from the session's transcript once, at the reset, so the statusline does not read transcripts on normal renders. The transcript path is stored in `usage_snapshot.json` for that purpose, and it is not copied into the previous file.
+- Hooks use it to end the old window's segment at its true last value. When a session's end reading comes from a later window than its last segment, that segment's last reading is the end value (record note: `end: last reading before the window reset`). Readings from other sessions are ignored, because their token counts belong to another transcript.
+- For manual sprint records: `python scripts/usage_read.py previous` prints it (session %, weekly %, time, tokens). v1.0.4 could not be measured because the window reset 13 minutes after the sprint and before the end reading.
+
 ### Hook error log (1.0.4)
 
 - navitok's own file, not a Claude Code source: `~/.navitok/errors.log`, one line per hook failure (`<UTC ISO> [<hook>] <project>: <Type>: <message>`), for every project. It replaces the per-project `.navitok/hook-errors.log` (old files are left in place, not read). Past 256 KB it is cut to the newest 200 lines.
 - `~/.navitok/errors.seen` holds the newest timestamp `doctor.py check` has listed. The statusline and `calibrate.py status` warn while newer lines exist. The statusline only stats both files and reads the log only when it is newer than the marker.
 - `NAVITOK_HOME` overrides `~/.navitok` for this log. The test suite sets it to a temporary folder (`tests/_isolate.py`), so tests never touch the user's real log.
+
+## navitok's own overhead (measured 2026-12-01, for 1.0.5)
+
+What navitok's commands, scripts and hooks cost in tokens, measured from real transcripts with `scripts/dev/measure_overhead.py` (read only; it prints numbers, no text, paths or project names). Data: one real user project plus a few throwaway sample projects, all one user. Sessions of this repository are excluded, because they only mention the scripts. Totals: 33 fit checks in 4 sessions, 5 plans, 3 status runs, 2 checkpoints, 3 setups. Rerun it after 1.0.5b for the before/after comparison.
+
+How to read it: almost every token is a cache read of the existing context. An extra API round trip therefore costs about the whole current context again, and anything added to the context is re-read on every later call. The "≈ % of a 5-h session" column converts tokens with this project's own dogfood ledger (v1.0.1–v1.0.3: 0.30–0.77M local tokens per 1% of a session). It is a rough conversion, not a reading, and it leans high, because those sprints include some claude.ai use.
+
+| Item | How often | Extra API calls | Context added (stays) | Tokens per use (median, range) | ≈ % of a 5-h session |
+|---|---|---|---|---|---|
+| **Fit check** (`handoff.py fit`) | before every task: 2, 4, 4 and 23 per session | 1 per check (27 of 33 alone in their call) | ~1.1k | 133k re-read (51k–394k) | 0.17–0.44 per check. **Measured per session: 1.7%, 5.5%, 6.4% and 7.1% of the session's own tokens** |
+| `SKILL.md` load (Read or Skill tool) | once per session that uses navitok | 1 | up to ~6.7k (16.7 KB, the whole file) | ~6k × every later call, ~360k at 60 calls (estimated from size, not summed) | ~0.5–1.2 per session (estimated) |
+| `/navitok:status` | when asked | 2 | ~0.7k | 94k processed in a fresh session (94k–149k) | 0.12–0.31 |
+| `/navitok:plan` | once per project, plus replans | 4–7 | 5–13k | 259k processed (201k–299k) | 0.3–0.9 |
+| `/navitok:checkpoint` | end of a session | 4–5 | ~2.2k | 1.09M processed (0.68–1.51M), driven by late, long contexts | 1.4–3.6, mostly the commit and handoff a user would do anyway |
+| `/navitok:setup` | once | 6–12 | 9–16k | 489k processed (205k–665k) | 0.6–1.6, one time |
+| `plan.py render` / `handoff.py write` | per task / per checkpoint | 1 each | ~1k | 158k / 170k re-read | ~0.2–0.5 each |
+| Skill and command descriptions (system prompt) | every call | 0 | ~0.5k (estimated from 2.2 KB) | re-read only | < 0.1 |
+| SessionStart handoff line | once | 0 | ~150 (559 chars) | re-read only | ~0 |
+| UserPromptSubmit notice | only on change | 0 | ~30 (122 chars) | — | ~0 |
+| Statusline, panel, Stop/SessionEnd hooks | always | 0 | 0 | 0 | 0 |
+
+Findings:
+
+1. The fit check is the largest recurring cost, and it never changed a decision: all 33 checks returned `FITS`. Each check is its own round trip, so it re-reads the whole context.
+2. `SKILL.md` comes next: 16.7 KB, loaded whole. A working session needs only the fit, status and notice rules. Superpowers, Graphify, trimming, the statusline, the panel and setup (~8 KB) matter only while planning or setting up.
+3. Hooks, the statusline and the panel cost no tokens, as designed.
+4. A checkpoint's cost depends on how late in a long context it runs. Most of it is the commit and handoff the user would do anyway.
+
+1.0.5b acts on findings 1 and 2: the fit check moves into the `UserPromptSubmit` hook, the hook re-renders `ROADMAP.md`, and `SKILL.md` is cut to the working-session core.
 
 ## Output trimming hook (checked 2026-11-26, https://code.claude.com/docs/en/hooks)
 

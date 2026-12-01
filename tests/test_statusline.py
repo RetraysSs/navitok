@@ -171,6 +171,89 @@ class Snapshot(Base):
         self.assertFalse((self.nav / "usage_snapshot.json").exists())
 
 
+def tmsg(i, at, out):
+    return json.dumps({"type": "assistant", "timestamp": usage_read.iso(datetime.fromtimestamp(at, timezone.utc)),
+                       "message": {"id": f"m{i}", "model": "model-x",
+                                   "usage": {"input_tokens": 1, "output_tokens": out,
+                                             "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}}})
+
+
+class PreviousWindow(Base):
+    """1.0.5: a window reset keeps the old window's last reading."""
+
+    def setUp(self):
+        super().setUp()
+        self.transcript = self.root / "t.jsonl"
+        self.transcript.write_text(tmsg(1, NOW - 60, 100) + "\n" + tmsg(2, NOW, 20) + "\n"
+                                   + tmsg(3, NOW + 100, 7) + "\n", encoding="utf-8")
+
+    def p(self, s, resets, sid="s-1"):
+        p = payload(self.root, s=s)
+        p["rate_limits"]["five_hour"]["resets_at"] = resets
+        p["session_id"], p["transcript_path"] = sid, str(self.transcript)
+        return p
+
+    def prev(self):
+        path = self.nav / sl.PREV_FILE
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+    def test_reset_keeps_last_reading_with_tokens_at_that_moment(self):
+        sl.save_snapshot(self.nav, self.p(47, NOW + 600), NOW)
+        sl.save_snapshot(self.nav, self.p(2, NOW + 600 + 5 * 3600), NOW + 120)
+        prev = self.prev()
+        self.assertEqual(prev["rate_limits"]["five_hour"]["used_percentage"], 47)
+        self.assertEqual(prev["captured_at"], NOW)
+        self.assertEqual(prev["session_id"], "s-1")
+        self.assertEqual(prev["tokens"]["output"], 120)   # messages up to the reading, not the later one
+        self.assertEqual(prev["by_model"], {"model-x": 122})
+        self.assertNotIn("transcript_path", prev)
+        snap = json.loads((self.nav / "usage_snapshot.json").read_text(encoding="utf-8"))
+        self.assertEqual(snap["rate_limits"]["five_hour"]["used_percentage"], 2)
+        got = usage_read.read_previous(self.nav / sl.PREV_FILE)
+        self.assertEqual((got["reading"]["session_pct"], got["session_id"]), (47, "s-1"))
+        self.assertEqual(got["tokens"]["output"], 120)
+
+    def test_same_window_does_not_touch_previous(self):
+        sl.save_snapshot(self.nav, self.p(47, NOW + 600), NOW)
+        sl.save_snapshot(self.nav, self.p(49, NOW + 640), NOW + 120)   # jitter within tolerance
+        self.assertIsNone(self.prev())
+
+    def test_previous_is_replaced_only_at_the_next_reset(self):
+        sl.save_snapshot(self.nav, self.p(47, NOW + 600), NOW)
+        sl.save_snapshot(self.nav, self.p(2, NOW + 600 + 5 * 3600), NOW + 120)
+        sl.save_snapshot(self.nav, self.p(9, NOW + 600 + 5 * 3600), NOW + 300)
+        self.assertEqual(self.prev()["rate_limits"]["five_hour"]["used_percentage"], 47)
+
+    def test_window_changed_without_resets_at(self):
+        old = {"five_hour": {"used_percentage": 40}}
+        self.assertTrue(sl.window_changed(old, {"five_hour": {"used_percentage": 3}}, NOW))
+        self.assertFalse(sl.window_changed(old, {"five_hour": {"used_percentage": 41}}, NOW))
+        passed = {"five_hour": {"used_percentage": 40, "resets_at": NOW - 10}}
+        self.assertTrue(sl.window_changed(passed, {"seven_day": {"used_percentage": 30}}, NOW))
+        self.assertFalse(sl.window_changed({}, {"five_hour": {"used_percentage": 3}}, NOW))
+
+    def test_unknown_transcript_keeps_reading_without_tokens(self):
+        p = self.p(47, NOW + 600)
+        del p["transcript_path"]
+        sl.save_snapshot(self.nav, p, NOW)
+        sl.save_snapshot(self.nav, self.p(2, NOW + 600 + 5 * 3600), NOW + 120)
+        self.assertIsNone(self.prev()["tokens"])
+
+    def test_previous_cli(self):
+        sl.save_snapshot(self.nav, self.p(47, NOW + 600), NOW)
+        sl.save_snapshot(self.nav, self.p(2, NOW + 600 + 5 * 3600), NOW + 120)
+        out = subprocess.run([sys.executable, str(ROOT / "scripts" / "usage_read.py"), "previous",
+                              "--snapshot", str(self.nav / "usage_snapshot.json")],
+                             capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(json.loads(out.stdout)["reading"]["session_pct"], 47)
+        (self.nav / sl.PREV_FILE).unlink()
+        out = subprocess.run([sys.executable, str(ROOT / "scripts" / "usage_read.py"), "previous",
+                              "--snapshot", str(self.nav / "usage_snapshot.json")],
+                             capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(out.returncode, 1)
+
+
 class Wrap(Base):
     def py(self, code):
         return f"{shlex.quote(sys.executable.replace(chr(92), '/'))} -c {shlex.quote(code)}"

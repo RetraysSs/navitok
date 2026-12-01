@@ -231,6 +231,29 @@ def read_usage_cache(path=None, now=None):
                     "integer", now)
 
 
+PREV_FILE = "usage_snapshot_prev.json"  # previous 5-hour window's last reading (1.0.5)
+
+
+def read_previous(path, now=None):
+    """The last statusline reading of the previous 5-hour window, kept by the
+    statusline when the window reset (1.0.5), or None. Returns
+    {"reading", "ts", "session_id", "tokens", "by_model", "replaced_at"}:
+    `tokens` are that session's totals at the reading's time (None if its
+    transcript was unknown). The reading is always expired; it is an end value
+    for the old window, never a current one."""
+    reading = read_statusline_snapshot(path, now)
+    if reading is None:
+        return None
+    data = _load_json(path)
+    tokens = data.get("tokens")
+    by_model = data.get("by_model")
+    return {"reading": reading, "ts": reading["fetched_at"],
+            "session_id": data.get("session_id") if isinstance(data.get("session_id"), str) else None,
+            "tokens": tokens if isinstance(tokens, dict) else None,
+            "by_model": by_model if isinstance(by_model, dict) else None,
+            "replaced_at": iso(parse_ts(data.get("replaced_at")))}
+
+
 MANUAL_FILE = "usage_manual.json"  # a /usage reading the user reported (1.0.2)
 
 
@@ -308,7 +331,19 @@ def main(argv=None):
     a = sub.add_parser("account", help="account-wide session/weekly %% (best source)")
     a.add_argument("--snapshot", help="statusline snapshot file")
     a.add_argument("--cache", help="path to .claude.json (default: ~/.claude.json)")
+    pv = sub.add_parser("previous", help="last reading of the previous 5-hour window (1.0.5)")
+    pv.add_argument("--snapshot", default=os.path.join(".navitok", "usage_snapshot.json"),
+                    help="statusline snapshot file; the previous one sits next to it")
     args = parser.parse_args(argv)
+
+    if args.cmd == "previous":
+        result = read_previous(os.path.join(os.path.dirname(args.snapshot), PREV_FILE))
+        if result is None:
+            print(json.dumps({"error": "no previous window reading",
+                              "hint": "kept by the statusline when a 5-hour window resets"}))
+            return 1
+        print(json.dumps(result, indent=2))
+        return 0
 
     if args.cmd == "tokens":
         result = transcript_tokens(args.transcript, args.since, args.until,

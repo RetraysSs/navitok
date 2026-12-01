@@ -3,6 +3,23 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased] - 1.0.5a
+
+First half of 1.0.5 (overhead feedback). The version number moves to 1.0.5 with 1.0.5b.
+
+### Added
+
+- **The previous window's last reading is kept.** When the 5-hour window resets, the statusline moves the old window's last reading to `.navitok/usage_snapshot_prev.json` instead of overwriting it, with its time and the session's token count at that moment. Session records use it to close the old window's part, and as the end value when the end reading comes from a later window (note `end: last reading before the window reset`). `usage_read.py previous` prints it for manual readings.
+- `scripts/dev/measure_overhead.py`: measures navitok's own token overhead from transcripts (numbers only). Results in `docs/data-sources.md` ("navitok's own overhead").
+
+### Changed
+
+- The last three "stale" texts use the 1.0.4 wording: the panel shows `(over 10 min old)`, the ROADMAP schedule line and `handoff.py fit` say "Last usage reading is over 10 min old". The `SKILL.md` rule that matches on the fit line is updated with it.
+
+### Tests
+
+- 12 new tests: the statusline's window change, the previous reading and its CLI, session records across a reset (end after the reset, a reset mid-session, another session's reading ignored), and the measurement script.
+
 ## [1.0.4] - 2026-12-01
 
 Visibility: you can now see whether navitok is recording, what calibration still needs, and when a hook failed.

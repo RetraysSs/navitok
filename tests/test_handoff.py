@@ -73,7 +73,7 @@ class FitCheck(unittest.TestCase):
     def test_stale_is_flagged_not_blocked(self):
         r = handoff.fit_check(plan(), CFG, sched(10, stale=True))
         self.assertEqual(r["verdict"], "FITS")
-        self.assertIn("stale", r["line"])
+        self.assertIn("over 10 min old", r["line"])
 
     def test_threshold_from_schedule(self):
         self.assertEqual(handoff.fit_check(plan(), CFG, sched(80, threshold=96))["verdict"], "FITS")

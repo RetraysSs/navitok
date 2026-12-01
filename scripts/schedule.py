@@ -275,7 +275,8 @@ def render_section(sched):
     head += f"Current release: **{sched['current_release']}**, {fits[sched['fits_today']]}." \
         if sched["current_release"] else "All releases done."
     if sched.get("usage_stale"):
-        head += " (Usage reading is stale.)"
+        head += (f" (Last usage reading is over {usage_read.MAX_AGE_S // 60} min old: it refreshes"
+                 " while the statusline runs, or give a /usage reading.)")
     rows = ["| Release | Remaining estimate | Week | Session | Note |", "|---|---|---|---|---|"]
     for p in sched["placement"]:
         note = []

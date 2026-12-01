@@ -101,7 +101,7 @@ In a project with `.navitok/plan.json`, **before you start each task** of the pl
 - `FITS`: start the task. Say nothing about it.
 - `NO-FIT`: do not start the task. Tell the user in one sentence and propose `/navitok:checkpoint`.
 - `UNKNOWN`: there is no usage reading. Ask the user once per session for `/usage`, run `schedule.py recompute --session-pct N --weekly-pct N`, then run `fit` again.
-- If the line says the reading is stale, continue on `FITS`, but say it once per session.
+- If the line says the last usage reading is over 10 min old, continue on `FITS`, but say it once per session.
 
 Keep task statuses current in `plan.json`: set `"status": "doing"` when you start a task and `"done"` when it is finished and tested. The schedule, fit check and handoff read them.
 

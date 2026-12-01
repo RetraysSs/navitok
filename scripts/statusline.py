@@ -51,6 +51,8 @@ import time
 from pathlib import Path
 
 SNAPSHOT_FILE = "usage_snapshot.json"
+PREV_FILE = "usage_snapshot_prev.json"  # last reading of the previous 5-hour window (1.0.5)
+WINDOW_TOLERANCE_S = 300  # resets_at of one window may jitter (same as hook_session)
 WRAP_TIMEOUT_S = 3.0
 BAR_CELLS = 5
 SEP = " · "
@@ -62,6 +64,10 @@ CONTEXT_HINT = "checkpoint + new session"
 
 def _num(x):
     return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def _val(x):
+    return x if _num(x) else None
 
 
 def _read_json(path):
@@ -99,12 +105,64 @@ def save_snapshot(nav, payload, now=None):
     old = _read_json(path)
     if old and old.get("rate_limits") == rl and _num(old.get("captured_at")) and now - old["captured_at"] < 60:
         return False
+    if old and window_changed(old.get("rate_limits"), rl, now):
+        try:
+            keep_previous(nav, old, now)
+        except Exception:  # never lose the new reading over the old one
+            pass
     data = {"schema": 1, "captured_at": int(now), "rate_limits": rl}
-    tmp = path.with_name(SNAPSHOT_FILE + ".tmp")
+    for key in ("session_id", "transcript_path"):
+        if isinstance(payload.get(key), str):
+            data[key] = payload[key]
+    _write_atomic(path, data)
+    return True
+
+
+def _write_atomic(path, data):
+    tmp = path.with_name(path.name + ".tmp")
     with open(tmp, "w", encoding="utf-8", newline="\n") as f:
         json.dump(data, f)
     os.replace(tmp, path)
-    return True
+
+
+def _five(rl):
+    five = rl.get("five_hour") if isinstance(rl, dict) else None
+    return five if isinstance(five, dict) else {}
+
+
+def window_changed(old_rl, new_rl, now):
+    """True when new_rl belongs to a later 5-hour window than old_rl: the
+    `resets_at` moved (300 s tolerance), or, without it, the old window's reset
+    time has passed or the % dropped."""
+    of, nf = _five(old_rl), _five(new_rl)
+    op, np_ = _val(of.get("used_percentage")), _val(nf.get("used_percentage"))
+    if op is None:
+        return False
+    ora, nra = _val(of.get("resets_at")), _val(nf.get("resets_at"))
+    if ora is not None and nra is not None:
+        return abs(ora - nra) > WINDOW_TOLERANCE_S
+    if ora is not None and ora <= now:
+        return True
+    return np_ is not None and np_ < op
+
+
+def keep_previous(nav, old, now):
+    """1.0.5: the 5-hour window reset. Keep the old window's last reading in
+    usage_snapshot_prev.json (replaced only at the next reset), with the token
+    count of the session that saw it, summed from its transcript up to the
+    reading's time. That transcript read runs once per window, not per render."""
+    prev = {k: old[k] for k in ("schema", "captured_at", "rate_limits", "session_id") if k in old}
+    prev["replaced_at"] = int(now)
+    prev["tokens"] = prev["by_model"] = None
+    tpath, at = old.get("transcript_path"), _val(old.get("captured_at"))
+    if isinstance(tpath, str) and at is not None:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import usage_read  # lazy: only on a window reset
+        t = usage_read.transcript_tokens(tpath, until=at + 1)
+        if t:
+            prev["tokens"] = t["tokens"]
+            prev["by_model"] = {m: sum(v.values()) for m, v in t["by_model"].items()}
+    _write_atomic(nav / PREV_FILE, prev)
 
 
 # --- segment ---------------------------------------------------------------------

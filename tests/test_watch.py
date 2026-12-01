@@ -78,7 +78,7 @@ class Frame(Base):
         self.assertIn("40.0% used · stop at 92.0% · 52.0% left", text)
         self.assertIn("resets Mon 17:05 TRT (in 2h05m)", text)
         self.assertIn("30.0% used · external 3.2% (reserve 1.5%)", text)
-        self.assertIn("Confidence 24/100 · 7 learned sessions · usage: cache (stale)", text)
+        self.assertIn("Confidence 24/100 · 7 learned sessions · usage: cache (over 10 min old)", text)
         self.assertIn("Current v0.2: 2.0–6.0% left · fits this session", text)
         self.assertRegex(text, r"v0\.1 +Release number 1 with a +done +2/2")
         self.assertRegex(text, r"v0\.2 .* doing +0/2 +2\.0–6\.0% +week 1 current")

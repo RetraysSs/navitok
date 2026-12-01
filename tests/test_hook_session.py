@@ -182,6 +182,67 @@ class HookSessionTest(unittest.TestCase):
         self.assertEqual(external.account_delta(r, "weekly"), 3)
         self.assertEqual(external.usage_pair(r)[0], 20)
 
+    # ---- 1.0.5: the previous window's last reading ----
+
+    def write_prev(self, pct, at, resets, output, sid="s1"):
+        (self.nav / "usage_snapshot_prev.json").write_text(json.dumps({
+            "schema": 1, "captured_at": int(at.timestamp()), "session_id": sid,
+            "rate_limits": {"five_hour": {"used_percentage": pct, "resets_at": int(resets.timestamp())},
+                            "seven_day": {"used_percentage": 41}},
+            "tokens": {"input": 4, "output": output, "cache_read": 0, "cache_write": 0},
+            "by_model": {"model-x": output + 4}}), encoding="utf-8")
+
+    def test_reset_after_the_last_stop_uses_the_previous_window_reading(self):
+        # v1.0.4: work ends at 36 -> 45, the window resets, the end is read after it.
+        win1, win2 = T0 + timedelta(minutes=50), T0 + timedelta(hours=6)
+        self.set_cache(36, 40, T0, resets=win1)
+        hs.on_start(self.payload, self.nav, now=T0, cache_path=self.cache)
+        self.set_cache(40, 40, T0 + timedelta(minutes=10), resets=win1)
+        self.work(1, 100, T0 + timedelta(minutes=10))
+        self.set_cache(45, 41, T0 + timedelta(minutes=20), resets=win1)
+        self.work(2, 200, T0 + timedelta(minutes=20))
+        self.write_prev(47, T0 + timedelta(minutes=25), win1, 330)   # statusline's last old-window value
+        self.set_cache(2, 41, T0 + timedelta(minutes=70), resets=win2)
+        hs.on_end(self.payload, self.nav, now=T0 + timedelta(minutes=70), cache_path=self.cache)
+        [r] = self.history()
+        self.assertEqual(ledger.validate(r), [])
+        self.assertEqual(r["account_session_pct_end"], 47)
+        self.assertEqual(external.account_delta(r), 11)
+        self.assertIn("last reading before the window reset", r["notes"])
+        self.assertNotIn("stale", r["notes"])
+
+    def test_reset_mid_session_closes_the_old_segment_at_the_previous_reading(self):
+        win1, win2 = T0 + timedelta(minutes=50), T0 + timedelta(hours=6)
+        self.set_cache(36, 40, T0, resets=win1)
+        hs.on_start(self.payload, self.nav, now=T0, cache_path=self.cache)
+        self.set_cache(45, 41, T0 + timedelta(minutes=20), resets=win1)
+        self.work(1, 300, T0 + timedelta(minutes=20))
+        self.write_prev(47, T0 + timedelta(minutes=25), win1, 330)
+        self.set_cache(2, 41, T0 + timedelta(minutes=55), resets=win2)
+        self.work(2, 50, T0 + timedelta(minutes=55))
+        self.set_cache(6, 42, T0 + timedelta(minutes=58), resets=win2)
+        self.work(3, 60, T0 + timedelta(minutes=58))
+        hs.on_end(self.payload, self.nav, now=T0 + timedelta(minutes=59), cache_path=self.cache)
+        [r] = self.history()
+        a, b = r["parts"]
+        self.assertEqual((a["account_session_pct_start"], a["account_session_pct_end"]), (36, 47))
+        self.assertEqual(a["local_tokens"]["output"], 320)   # 330 at the reading minus 10 at the start
+        self.assertEqual((b["account_session_pct_start"], b["account_session_pct_end"]), (2, 6))
+        self.assertEqual(external.account_delta(r), 15)
+
+    def test_previous_reading_of_another_session_is_ignored(self):
+        win1, win2 = T0 + timedelta(minutes=50), T0 + timedelta(hours=6)
+        self.set_cache(36, 40, T0, resets=win1)
+        hs.on_start(self.payload, self.nav, now=T0, cache_path=self.cache)
+        self.set_cache(45, 41, T0 + timedelta(minutes=20), resets=win1)
+        self.work(1, 300, T0 + timedelta(minutes=20))
+        self.write_prev(60, T0 + timedelta(minutes=25), win1, 9999, sid="other")
+        self.set_cache(2, 41, T0 + timedelta(minutes=70), resets=win2)
+        hs.on_end(self.payload, self.nav, now=T0 + timedelta(minutes=70), cache_path=self.cache)
+        [r] = self.history()
+        self.assertEqual(r["account_session_pct_end"], 45)   # the last Stop's reading, not 60
+        self.assertEqual(external.account_delta(r), 9)
+
     def test_same_window_start_needs_no_parts(self):
         win = T0 + timedelta(hours=3)
         self.set_cache(20, 40, T0, resets=win)

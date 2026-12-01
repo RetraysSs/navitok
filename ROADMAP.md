@@ -248,6 +248,8 @@ At the **end** of every sprint (or when the stop rule triggers), Claude Code:
 2. Appends one record to `docs/dogfood/ledger.jsonl` (schema §10.5, with `"source": "manual"`).
 3. Adds a row to `docs/dogfood/REPORT.md`: sprint, estimate, actual, error, notes (e.g. "big test output", "re-read many files", "used claude.ai in parallel").
 
+If the 5-hour window reset between the sprint's end and the end reading, use the old window's last reading instead: `python scripts/usage_read.py previous` (1.0.5, kept by the statusline, with its time and token count). Say so in the record's notes.
+
 `/usage` shows whole percents, so a small delta has a measurement error of **±1%**. Say so in the record's notes and in the REPORT row. Finer-grained numbers (statusline `rate_limits`, transcripts) replace this from v0.1 on, where available.
 
 If a sprint spans more than one session, record each session separately.
@@ -540,7 +542,7 @@ If a sprint spans more than one session, record each session separately.
 | Version | Topic | Size |
 |---|---|---|
 | 1.0.2 | **Patch for current users** (see below): statusline survives plugin updates, statusline wrapper uses the Git Bash lookup, the remaining 1.0.0 limitations, and CI. Comes first, so CI is in place before the v1.1 calibration changes | S–M |
-| 1.0.5 | **Overhead feedback** (see below): measure what navitok's own commands and fit checks cost, slim them, and align the "stale" wording | S |
+| 1.0.5 | **Overhead feedback** (see below): measure what navitok's own commands and fit checks cost, slim them, and align the "stale" wording. Two sprints, 1.0.5a and 1.0.5b | 2 × S |
 | v1.1 | **Learning across projects** (see below): four one-session sprints, v1.1.0–v1.1.3 | 4 × S/M |
 | v1.2 | HTML dashboard: local page with release timeline, estimate-vs-actual chart, learning curve and external-usage trend (reads the same local files, zero tokens) | M |
 | v1.3 | **Model & agent optimization** (see below): v1.3.0–v1.3.3 | 4 × S/M |
@@ -558,13 +560,22 @@ If a sprint spans more than one session, record each session separately.
 - [ ] **CI.** GitHub Actions runs `python -m unittest discover -s tests -v` on Windows, Linux and macOS (Python 3.10 and the latest 3.x) on every push and PR. On Linux and macOS a curses smoke test starts `watch.py` in a pseudo-terminal and quits it. No new dependencies in the plugin.
 - [ ] **README screenshots/GIF and a plugin icon** (512–2048 px square PNG). Low priority: the first thing split off if the sprint does not fit.
 
-### 1.0.5 — Overhead feedback `S`
+### 1.0.5 — Overhead feedback `2 × S`
 
-**Goal:** navitok's own overhead never costs more than it saves on small jobs. One session under §5.
+**Goal:** navitok's own overhead never costs more than it saves on small jobs. Split into two one-session sprints under §5, because the slimming depends on the measurements and the maintainer's review of them.
 
-- [ ] **Measure first.** What `/navitok:plan`, `status`, `checkpoint` and the per-task fit check cost. Then slim `SKILL.md`, skip the fit check when far from the limit, and add a break-even note.
-- [ ] **SessionStart reminder.** The handoff line carries a short reminder (task statuses, fit check) for sessions where the navitok skill is never loaded.
-- [ ] **Align the "stale" wording.** 1.0.4 reworded `calibrate.reading_note` only. The panel's "(stale)", the ROADMAP schedule line "(Usage reading is stale.)" and `handoff.py fit`'s line still say "stale". Use the 1.0.4 wording in all three, and update the `SKILL.md` rule that matches on the fit line in the same change.
+**1.0.5a — Measure, keep the old window's reading, wording `S`**
+- [ ] **Measure first.** What `/navitok:plan`, `status`, `checkpoint`, the per-task fit check and the hook lines cost. Table in `docs/data-sources.md` ("navitok's own overhead"); `scripts/dev/measure_overhead.py` reruns it
+- [ ] **Keep the previous window's last reading.** When the 5-hour window resets, the statusline keeps the old window's last reading, with its time and the session's token count at that moment (`.navitok/usage_snapshot_prev.json`). End readings of sessions and sprints that cross a reset use it (`usage_read.py previous`), so a case like v1.0.4 can still be measured
+- [ ] **Align the "stale" wording.** Use the 1.0.4 wording in the panel, the ROADMAP schedule line and `handoff.py fit`'s line, and update the `SKILL.md` rule that matches on the fit line in the same change
+
+**1.0.5b — Act on the measurements `S`** (direction from the maintainer's review of the 1.0.5a table)
+- [ ] **Fit check out of the model.** The `UserPromptSubmit` hook, which already recomputes the schedule at zero tokens, also checks whether the next open task fits and prints one line only when it does not. The skill no longer runs `handoff.py fit` before every task; `fit` stays for manual use
+- [ ] **Roadmap render in the hook.** The hook re-renders `.navitok/ROADMAP.md` when `plan.json` changed, so the model only updates task statuses
+- [ ] **Slim `SKILL.md`** to the working-session core (~6–7 KB): Superpowers, Graphify, trimming, statusline, panel and setup move into references read on demand
+- [ ] **SessionStart reminder.** The handoff line carries a short reminder (task statuses) for sessions where the navitok skill is never loaded
+- [ ] Checkpoint and setup stay as they are for now
+- [ ] **Before/after.** After 1.0.5b, rerun `scripts/dev/measure_overhead.py` on new sessions and put the before/after numbers in the README
 
 ### v1.1 — Learning across projects
 
