@@ -131,18 +131,23 @@ def _five(rl):
 
 
 def window_changed(old_rl, new_rl, now):
-    """True when new_rl belongs to a later 5-hour window than old_rl: the
-    `resets_at` moved (300 s tolerance), or, without it, the old window's reset
-    time has passed or the % dropped."""
+    """True when new_rl belongs to a later 5-hour window than old_rl.
+
+    A window cannot reset before its own `resets_at`. So when the old reset
+    time is known, it is a change only once that time has passed (300 s
+    tolerance) and the new reading does not name the same or an older window.
+    A lower % or a different `resets_at` before then comes from another
+    session's payload in the same window, not from a reset (1.0.5b fix). Only
+    without an old reset time does a % drop count."""
     of, nf = _five(old_rl), _five(new_rl)
     op, np_ = _val(of.get("used_percentage")), _val(nf.get("used_percentage"))
     if op is None:
         return False
     ora, nra = _val(of.get("resets_at")), _val(nf.get("resets_at"))
-    if ora is not None and nra is not None:
-        return abs(ora - nra) > WINDOW_TOLERANCE_S
-    if ora is not None and ora <= now:
-        return True
+    if ora is not None:
+        if now < ora - WINDOW_TOLERANCE_S:
+            return False
+        return nra is None or nra > ora + WINDOW_TOLERANCE_S
     return np_ is not None and np_ < op
 
 

@@ -198,7 +198,7 @@ class PreviousWindow(Base):
         return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
     def test_reset_keeps_last_reading_with_tokens_at_that_moment(self):
-        sl.save_snapshot(self.nav, self.p(47, NOW + 600), NOW)
+        sl.save_snapshot(self.nav, self.p(47, NOW + 60), NOW)
         sl.save_snapshot(self.nav, self.p(2, NOW + 600 + 5 * 3600), NOW + 120)
         prev = self.prev()
         self.assertEqual(prev["rate_limits"]["five_hour"]["used_percentage"], 47)
@@ -219,7 +219,7 @@ class PreviousWindow(Base):
         self.assertIsNone(self.prev())
 
     def test_previous_is_replaced_only_at_the_next_reset(self):
-        sl.save_snapshot(self.nav, self.p(47, NOW + 600), NOW)
+        sl.save_snapshot(self.nav, self.p(47, NOW + 60), NOW)
         sl.save_snapshot(self.nav, self.p(2, NOW + 600 + 5 * 3600), NOW + 120)
         sl.save_snapshot(self.nav, self.p(9, NOW + 600 + 5 * 3600), NOW + 300)
         self.assertEqual(self.prev()["rate_limits"]["five_hour"]["used_percentage"], 47)
@@ -232,15 +232,40 @@ class PreviousWindow(Base):
         self.assertTrue(sl.window_changed(passed, {"seven_day": {"used_percentage": 30}}, NOW))
         self.assertFalse(sl.window_changed({}, {"five_hour": {"used_percentage": 3}}, NOW))
 
+    def test_no_reset_before_the_old_reset_time(self):
+        # 1.0.5b: a second session's payload (no resets_at, or a different one,
+        # or a 1-point lower %) must not count as a reset while the old window
+        # has not reached its reset time.
+        old = {"five_hour": {"used_percentage": 24, "resets_at": NOW + 3600}}
+        self.assertFalse(sl.window_changed(old, {"five_hour": {"used_percentage": 23}}, NOW))
+        self.assertFalse(sl.window_changed(old, {"five_hour": {"used_percentage": 23,
+                                                               "resets_at": NOW + 3600 + 900}}, NOW))
+        self.assertFalse(sl.window_changed(old, {"five_hour": {"used_percentage": 23,
+                                                               "resets_at": NOW - 7200}}, NOW))
+        # once the reset time has passed, a later window counts
+        self.assertTrue(sl.window_changed(old, {"five_hour": {"used_percentage": 1,
+                                                              "resets_at": NOW + 3600 + 5 * 3600}},
+                                          NOW + 3601))
+        # an older window's payload never counts
+        self.assertFalse(sl.window_changed(old, {"five_hour": {"used_percentage": 1,
+                                                               "resets_at": NOW - 7200}}, NOW + 3601))
+
+    def test_second_session_same_window_does_not_write_previous(self):
+        sl.save_snapshot(self.nav, self.p(24, NOW + 3600, sid="a"), NOW)
+        p = self.p(23, NOW + 3600, sid="b")
+        del p["rate_limits"]["five_hour"]["resets_at"]
+        sl.save_snapshot(self.nav, p, NOW + 200)
+        self.assertIsNone(self.prev())
+
     def test_unknown_transcript_keeps_reading_without_tokens(self):
-        p = self.p(47, NOW + 600)
+        p = self.p(47, NOW + 60)
         del p["transcript_path"]
         sl.save_snapshot(self.nav, p, NOW)
         sl.save_snapshot(self.nav, self.p(2, NOW + 600 + 5 * 3600), NOW + 120)
         self.assertIsNone(self.prev()["tokens"])
 
     def test_previous_cli(self):
-        sl.save_snapshot(self.nav, self.p(47, NOW + 600), NOW)
+        sl.save_snapshot(self.nav, self.p(47, NOW + 60), NOW)
         sl.save_snapshot(self.nav, self.p(2, NOW + 600 + 5 * 3600), NOW + 120)
         out = subprocess.run([sys.executable, str(ROOT / "scripts" / "usage_read.py"), "previous",
                               "--snapshot", str(self.nav / "usage_snapshot.json")],
