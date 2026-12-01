@@ -1,6 +1,19 @@
 # Handoff
 
-## Last sprint: 1.0.4 = Sprint B (visibility and docs), done
+## Last sprint: 1.0.5a (measure, previous window reading, wording), done
+
+- **Commit:** `50dbbb9 feat: keep the previous window's last reading, overhead measurement, stale wording (1.0.5a)`. Tests 338 pass, 1 skipped (pty on Windows); 12 new. **No version bump:** CHANGELOG has `[Unreleased] - 1.0.5a`; the version moves to 1.0.5 with 1.0.5b. Not pushed, not tagged.
+- **Overhead table** in `docs/data-sources.md` ("navitok's own overhead"), anonymised as the maintainer asked ("a real user project", no paths, project or task names). `scripts/dev/measure_overhead.py` reruns it (numbers only; `--exclude Desktop-navitok` to skip this repo's own sessions, which only mention the scripts). Main findings: the fit check costs 1.7–7.1% of a session's own tokens (an extra round trip that re-reads the whole context), and all 33 checks returned `FITS`. `SKILL.md` (16.7 KB, loaded whole) comes second. **Correction to the table shown in chat:** for commands run as a session's first message, "context added" now counts growth within the turn (plan 5–13k, setup 9–16k, status ~0.7k, checkpoint ~2.2k), not the system prompt.
+- **Previous window reading:** `statusline.save_snapshot` stores `session_id` and `transcript_path` in every snapshot. On a window change (`window_changed`: `resets_at` moved > 300 s; without it, the old reset time has passed or the % dropped) it writes the old snapshot to `.navitok/usage_snapshot_prev.json` with `tokens`/`by_model` summed from its transcript up to `captured_at` (once per window; lazy `usage_read` import). The transcript path is not copied into the prev file. `hook_session`: `previous_point` (same session only, tokens known), `close_previous_window` (extends the old segment, or creates the from-start segment) in `on_stop`, `on_end` and the orphan flush; `end_for_window` swaps an end reading from a later window for the last segment's reading and notes `end: last reading before the window reset (<ts>)`. CLI: `python scripts/usage_read.py previous [--snapshot ...]`. ROADMAP §6.1 tells manual sprints to use it.
+- **Not verified live:** no real window reset happened during the sprint. The first real reset in this repo (the statusline points at `scripts/statusline.py` here) should leave `.navitok/usage_snapshot_prev.json`; worth a look next session.
+- **Wording:** panel `(over 10 min old)`, ROADMAP line "(Last usage reading is over 10 min old: it refreshes while the statusline runs, or give a /usage reading.)", fit line "Last usage reading is over 10 min old: ask for /usage if unsure." `SKILL.md` matches on "over 10 min old". `handoff.py` hardcodes "10 min" (it does not import `usage_read`).
+- **Decision to review:** no version bump for an "a" sprint (see above).
+
+## Next: 1.0.5b (act on the measurements), planned
+
+ROADMAP §8 "1.0.5b", direction from the maintainer: fit check moves into the `UserPromptSubmit` hook (one line only when the next open task does not fit; `handoff.py fit` stays for manual use, the skill stops running it), the hook re-renders `ROADMAP.md` when `plan.json` changed, `SKILL.md` slimmed to ~6–7 KB (Superpowers, Graphify, trimming, statusline, panel, setup into references), SessionStart reminder. Checkpoint and setup unchanged. Afterwards rerun the script on new sessions and put before/after numbers in the README. Check the hook rules in CLAUDE.md (silent unless changed, never writes `plan.json`) and the hooks docs before coding.
+
+## Previous sprint: 1.0.4 = Sprint B (visibility and docs), done
 
 - **Commit:** `09206ff feat: hook error log, recording health, calibration counters (v1.0.4)`. Tests 324 pass, 1 skipped (pty on Windows); 11 new in `tests/test_errlog.py`. Version 1.0.4 in `plugin.json` and `marketplace.json`. Release notes in `docs/releases/v1.0.4.md`. **Not pushed, not tagged** (needs approval; 1.0.2 and 1.0.3 are not pushed either).
 - **Error log:** new `scripts/errlog.py`. All five hook entry points (`hook_session`, `schedule` hook, `calibrate` hook, `handoff` hook, `trim_output` hook) call `errlog.record` and still exit 0. The import is lazy, inside `except`, so the fast paths are unchanged. "Unseen" = lines newer than the timestamp in `~/.navitok/errors.seen`. Only `doctor.py check` (the CLI) writes that file, after printing. The statusline stats the two files and reads the log only when it is newer than the marker.
@@ -14,10 +27,6 @@
 - **Review (answered by the maintainer):** (1) short labels accepted; (2) median test accepted, the 5% assumption was wrong, not the code; (3) isolation: `tests/test_isolation.py` fails if a test module does not import `_isolate`, and CI checks afterwards that the runner's real `~/.navitok` has no `errors.*`; (4) "stale" stays where the skill matches on it for now. The wording is aligned in 1.0.5 (ROADMAP §8 item), with the `SKILL.md` match changed in the same commit.
 - **Dogfood:** record written, but the session % is unknown. The 5-hour window reset at 19:50, after the sprint ended (19:37) and before the end reading, so `account_session_pct_end` is null. Weekly 40→41.
 - **Released:** `main` pushed, tag `v1.0.4`. The CI result is in the maintainer's chat.
-
-## Next: 1.0.5 (overhead feedback), not planned yet
-
-See ROADMAP §8 "1.0.5". Lesson for the protocol: take the end reading right after the last commit, before the 5-hour window can reset.
 
 ## Previous sprint: 1.0.3 = Sprint A (recording and calibration fixes), done
 
