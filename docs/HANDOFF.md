@@ -1,6 +1,22 @@
 # Handoff
 
-## Last sprint: 1.0.5a (measure, previous window reading, wording), done
+## Last sprint: 1.0.5b (act on the measurements), done; version 1.0.5 (a + b)
+
+- **Commits:** `396ffdf fix(statusline): a window reset needs the old reset time to have passed`, `b18b6f9 feat: fit check in the prompt hook, slim SKILL.md, status reminder (v1.0.5)`. Tests 345 pass, 1 skipped (pty on Windows); 7 new. Version 1.0.5 in `plugin.json` and `marketplace.json`. CHANGELOG `[1.0.5]` covers a + b. Release notes in `docs/releases/v1.0.5.md`. **Not pushed, not tagged** (needs approval).
+- **Prev-window fix (t0):** by design the file is written only by `statusline.save_snapshot`, when `window_changed` is true, never on a session change. The maintainer's file (captured 21:16:51 UTC in the current window, 1.0.5a session id) was a false positive. The likely path: a second session's payload with a 1-point lower % (24 → 23) and no `resets_at`; a `resets_at` differing by more than 300 s would also trigger it. **The file itself was gone when I looked** (nothing in the code deletes it, and no copy exists under the home folder), so the exact payload is not confirmed. The rule now: with a known old `resets_at`, a change needs `now ≥ old reset − 300 s` and a new `resets_at` that is later (> +300 s) or missing; a % drop counts only without an old reset time. Four 1.0.5a tests had modelled an impossible "reset" 2 min into a window with 10 min left; their old reset time moved to `NOW + 60`. Not changed: `hook_session._same_window` (segment splitting) still compares `resets_at` with `abs()`. A stale payload from an older window could split a segment; not seen yet.
+- **Fit check in the hook (t1):** `schedule.task_fit_notice` runs `handoff.fit_check` (lazy import) on the first `todo` task in plan order (a `doing` task is skipped: it has already started). `fit_key` `<task>:fits|no-fit` in `schedule.json`. Only a change to no-fit prints `navitok: next task <id> does not fit: it needs up to …`. It is left out when the release-level "no longer fits" notice fires in the same prompt. UNKNOWN keeps the old key and is silent. Hook time median 91 → 96 ms.
+- **ROADMAP render (t2):** already happened on every recompute (written only when the text changed). New test: a status edit shows up at the next prompt. The only change is that the skill no longer asks for `render` during work. The checkpoint flow still runs `render`.
+- **SKILL.md (t3):** 5.0 KB (target 6–7 KB). **Deviation to review:** the plan flow also moved, to `references/planning.md` (with Superpowers and Graphify), because the working-session core does not need it and keeping it would have left ~9 KB. `commands/plan.md` and `commands/setup.md` point to the references. A test caps SKILL.md at 7 KB.
+- **Wording (t4):** already aligned in 1.0.5a; `handoff.py` now uses `usage_read.MAX_AGE_S`. The skill matches "over 10 min old".
+- **SessionStart reminder (t5):** `handoff.REMINDER` replaces "Run handoff.py fit before the next task". The 600-character cap now trims the resume text, not the reminder.
+- **Split:** lite mode and the break-even note are in ROADMAP §8 as **1.0.5c (proposed)**. Lite mode needs a definition from the maintainer. The before/after overhead numbers need new sessions on 1.0.5 (rerun `measure_overhead.py`, then README).
+- **Hook docs:** no new hook event or output field. The prompt hook still prints plain stdout on exit 0 (already recorded in `docs/data-sources.md`).
+
+## Next
+
+Approval for push + tag `v1.0.5` (1.0.2–1.0.5 tags: only v1.0.4 is pushed). Then 1.0.5c once defined, or v1.1.0.
+
+## Previous sprint: 1.0.5a (measure, previous window reading, wording), done
 
 - **Commit:** `50dbbb9 feat: keep the previous window's last reading, overhead measurement, stale wording (1.0.5a)`. Tests 338 pass, 1 skipped (pty on Windows); 12 new. **No version bump:** CHANGELOG has `[Unreleased] - 1.0.5a`; the version moves to 1.0.5 with 1.0.5b. Not pushed, not tagged.
 - **Overhead table** in `docs/data-sources.md` ("navitok's own overhead"), anonymised as the maintainer asked ("a real user project", no paths, project or task names). `scripts/dev/measure_overhead.py` reruns it (numbers only; `--exclude Desktop-navitok` to skip this repo's own sessions, which only mention the scripts). Main findings: the fit check costs 1.7–7.1% of a session's own tokens (an extra round trip that re-reads the whole context), and all 33 checks returned `FITS`. `SKILL.md` (16.7 KB, loaded whole) comes second. **Correction to the table shown in chat:** for commands run as a session's first message, "context added" now counts growth within the turn (plan 5–13k, setup 9–16k, status ~0.7k, checkpoint ~2.2k), not the system prompt.
@@ -9,7 +25,7 @@
 - **Wording:** panel `(over 10 min old)`, ROADMAP line "(Last usage reading is over 10 min old: it refreshes while the statusline runs, or give a /usage reading.)", fit line "Last usage reading is over 10 min old: ask for /usage if unsure." `SKILL.md` matches on "over 10 min old". `handoff.py` hardcodes "10 min" (it does not import `usage_read`).
 - **Decision to review:** no version bump for an "a" sprint (see above).
 
-## Next: 1.0.5b (act on the measurements), planned
+## Planned then: 1.0.5b (act on the measurements)
 
 ROADMAP §8 "1.0.5b", direction from the maintainer: fit check moves into the `UserPromptSubmit` hook (one line only when the next open task does not fit; `handoff.py fit` stays for manual use, the skill stops running it), the hook re-renders `ROADMAP.md` when `plan.json` changed, `SKILL.md` slimmed to ~6–7 KB (Superpowers, Graphify, trimming, statusline, panel, setup into references), SessionStart reminder. Checkpoint and setup unchanged. Afterwards rerun the script on new sessions and put before/after numbers in the README. Check the hook rules in CLAUDE.md (silent unless changed, never writes `plan.json`) and the hooks docs before coding.
 
