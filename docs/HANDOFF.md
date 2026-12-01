@@ -1,6 +1,21 @@
 # Handoff
 
-## Last sprint: 1.0.3 = Sprint A (recording and calibration fixes), done
+## Last sprint: 1.0.4 = Sprint B (visibility and docs), done
+
+- **Commit:** `09206ff feat: hook error log, recording health, calibration counters (v1.0.4)`. Tests 324 pass, 1 skipped (pty on Windows); 11 new in `tests/test_errlog.py`. Version 1.0.4 in `plugin.json` and `marketplace.json`. Release notes in `docs/releases/v1.0.4.md`. **Not pushed, not tagged** (needs approval; 1.0.2 and 1.0.3 are not pushed either).
+- **Error log:** new `scripts/errlog.py`. All five hook entry points (`hook_session`, `schedule` hook, `calibrate` hook, `handoff` hook, `trim_output` hook) call `errlog.record` and still exit 0. The import is lazy, inside `except`, so the fast paths are unchanged. "Unseen" = lines newer than the timestamp in `~/.navitok/errors.seen`. Only `doctor.py check` (the CLI) writes that file, after printing. The statusline stats the two files and reads the log only when it is newer than the marker.
+- **Recording health:** `doctor.check_recording`, the 5th row (gap count on a clean machine is now 8). It excludes `kind: "external"` records.
+- **Counters:** `calibration.json` gains `n_usage` (`external.usage_samples`, i.e. the `pct_per_token` inputs) and `n_external`. `n_records` and `sessions` exclude external observations; `weekly_ratio` and `external.profile` still see them. `/navitok:status` shows `usage model u/5 · task estimates t/5`. **Deviation to review:** the statusline and the watch panel use the short `usage u/5 · tasks t/5`, because the long label truncated the panel line. The statusline shows `conf N` only when `learned` (before, `conf 0` appeared once `calibration.json` existed). An old `calibration.json` without `n_usage` shows 0 until the next SessionStart refresh.
+- **Stale wording:** `calibrate.reading_note`: "last reading is over 10 min old: it refreshes while the statusline runs, or give a /usage reading". `commands/status.md` follows it. **Not reworded:** `schedule.py`'s ROADMAP line "(Usage reading is stale.)", `handoff.py fit`'s line (the SKILL rule matches on it), and the panel's "(stale)".
+- **Tests isolation (new rule):** every test module imports `tests/_isolate.py`, which sets `NAVITOK_HOME` to a temp folder. The first run without it wrote `errors.log`/`errors.seen` into the real `~/.navitok/`; I deleted those two files (they did not exist before). New test modules must import `_isolate` too.
+- **Pre-existing failure fixed:** `test_dogfood_ledger_calibrates` failed on the committed 1.0.3 HEAD (v1.0.3's dogfood record computes ~14% external). It now checks the median, not the max. Please confirm that's acceptable.
+- **Lesson again:** a Python heredoc edit failed to match; the Edit tool worked. sed was fine for single-line test changes.
+
+## Next: 1.0.5 (overhead feedback), not planned yet
+
+See "After B" below. Also open: push `main` with 1.0.2–1.0.4 and tags (needs approval), then watch the first CI run.
+
+## Previous sprint: 1.0.3 = Sprint A (recording and calibration fixes), done
 
 - **Commit:** `8c2f130 fix: late baseline and window-reset parts so calibration can start (v1.0.3)`. Tests 313 pass, 1 skipped (pty on Windows); 13 new. Version 1.0.3 in `plugin.json` and `marketplace.json`. Release notes in `docs/releases/v1.0.3.md`. **Not pushed, not tagged** (needs approval). `origin/main` already has 1.0.2, but there is no `v1.0.2` tag.
 - **Evidence (real Windows project, read only, nothing copied):** 5 records, 4 with tokens, but only 2 had a usable account delta. Causes: (1) the start reading was missing (`.navitok/` was created mid-session); (2) a start reading 14 h old from a window that had already reset (56 → 3, discarded); (3) an empty record from a resume. `pct_per_token` needs 5 usable sessions, so calibration stayed at "0 of 5".
@@ -12,14 +27,6 @@
 - **Dogfood:** the end reading (32/40) was taken before decisions 1 and 2 were coded, so their cost is not in the record (noted there).
 - **Not changed:** the "reading stale" message. Readings are stale after 10 min without a statusline render, and the SessionStart reading is always old. Recording no longer depends on it, but how status words it belongs to Sprint B.
 - **Lesson again:** quoted heredocs with Python `'''...'''` turned `\\` + newline and `"\\n"` into real characters, twice. Use the Write/Edit tools for Python source.
-
-## Next: Sprint B = 1.0.4 (visibility and docs), approved scope
-
-1. Hook failures never block, but go to `~/.navitok/errors.log` (today they go to `.navitok/hook-errors.log` per project, which nobody sees). A one-line warning in `/navitok:status` and the statusline when the log has new entries.
-2. `/navitok:setup check` gains "recording health": last recorded session time, sessions with/without token data, snapshot age, recent hook errors, a non-ASCII home path warning.
-3. Status label as **two counters**, e.g. `usage model 2/5 · task estimates 0/5` (the maintainer's decision), so progress is visible. Also reword "reading stale".
-4. README: restart (or `/reload-plugins`) needed after `/plugin install`; troubleshooting entry "always cold start".
-5. Version 1.0.4 + CHANGELOG. Commit locally, no push.
 
 ## After B: 1.0.5 (overhead feedback), not planned yet
 
