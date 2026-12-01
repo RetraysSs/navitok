@@ -10,6 +10,9 @@ Schema 2 adds three optional fields to the §10.5 draft:
                          reset in the middle of a sprint). Each part has
                          ts_start, ts_end, account_*_pct_start/end and
                          local_tokens.
+  kind                   "external" (1.0.3) for an observation, not a session:
+                         no local tokens or tasks, while the account % rose
+                         by external_pct. Absent on session records.
 Unknown numbers are null, never guessed.
 """
 

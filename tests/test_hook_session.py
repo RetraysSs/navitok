@@ -123,7 +123,8 @@ class HookSessionTest(unittest.TestCase):
         self.work(1, 5, T0, cache_path=self.root / "missing.json")
         hs.on_end(self.payload, self.nav, now=T0, cache_path=self.root / "missing.json")
         [r] = self.history()
-        self.assertIn("start: account reading from cache is stale", r["notes"])
+        self.assertIn("start: account reading from cache older than 15 min (age 7200s)", r["notes"])
+        self.assertIsNone(r["account_session_pct_start"])  # 1.0.3: not a start value
         self.assertIn("end: no account reading", r["notes"])
         self.assertIsNone(r["account_session_pct_end"])  # not faked from the start reading
         self.assertEqual(r["ts_end"], "2026-01-01T10:00:00Z")
@@ -190,6 +191,49 @@ class HookSessionTest(unittest.TestCase):
         [r] = self.history()
         self.assertNotIn("parts", r)
         self.assertEqual(external.usage_pair(r)[0], 6)
+
+    def test_start_reading_older_than_15_min_waits_for_a_fresh_one(self):
+        # Decision 1: same window, but 20 min old (claude.ai may have run since).
+        win = T0 + timedelta(hours=3)
+        self.set_cache(20, 40, T0 - timedelta(minutes=20), resets=win)
+        hs.on_start(self.payload, self.nav, now=T0, cache_path=self.cache)
+        self.set_cache(24, 40, T0 + timedelta(minutes=5), resets=win)
+        self.work(1, 100, T0 + timedelta(minutes=5))
+        self.set_cache(27, 41, T0 + timedelta(minutes=30), resets=win)
+        self.work(2, 50, T0 + timedelta(minutes=30))
+        hs.on_end(self.payload, self.nav, now=T0 + timedelta(minutes=31), cache_path=self.cache)
+        [r] = self.history()
+        self.assertIsNone(r["account_session_pct_start"])
+        self.assertIn("older than 15 min", r["notes"])
+        self.assertEqual(external.usage_pair(r)[0], 3)     # 24 -> 27, not 20 -> 27
+
+    def test_start_reading_within_15_min_is_the_baseline(self):
+        win = T0 + timedelta(hours=3)
+        self.set_cache(20, 40, T0 - timedelta(minutes=14), resets=win)
+        hs.on_start(self.payload, self.nav, now=T0, cache_path=self.cache)
+        self.set_cache(27, 41, T0 + timedelta(minutes=30), resets=win)
+        self.work(1, 100, T0 + timedelta(minutes=30))
+        hs.on_end(self.payload, self.nav, now=T0 + timedelta(minutes=31), cache_path=self.cache)
+        [r] = self.history()
+        self.assertEqual(r["account_session_pct_start"], 20)
+        self.assertNotIn("parts", r)
+        self.assertEqual(external.usage_pair(r)[0], 7)
+
+    def test_empty_session_with_account_rise_is_an_external_observation(self):
+        # Decision 2: a resume with no local work while the account % rose.
+        win = T0 + timedelta(hours=3)
+        self.set_cache(10, 30, T0, resets=win)
+        hs.on_start(self.payload, self.nav, now=T0, cache_path=self.cache)
+        self.set_cache(14, 31, T0 + timedelta(minutes=9), resets=win)
+        hs.on_stop(self.payload, self.nav, now=T0 + timedelta(minutes=9), cache_path=self.cache)  # no new message
+        hs.on_end(self.payload, self.nav, now=T0 + timedelta(minutes=10), cache_path=self.cache)
+        [r] = self.history()
+        self.assertEqual(ledger.validate(r), [])
+        self.assertEqual(r["kind"], "external")
+        self.assertEqual(r["external_pct"], 4)
+        self.assertIn("external-usage observation", r["notes"])
+        self.assertEqual(external.usage_pair(r), (4, None))    # never a token-rate sample
+        self.assertEqual(external.session_external(r, 0.001), (4, True))
 
     def test_resume_without_work_writes_no_duplicate(self):
         self.set_cache(10, 10, T0)

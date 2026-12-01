@@ -34,6 +34,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import external  # noqa: E402
 import ledger  # noqa: E402
 import usage_read  # noqa: E402
 
@@ -142,6 +143,7 @@ def _pct(reading, key):
 
 
 RESET_TOLERANCE_S = 300  # resets_at of one window may jitter by a few seconds
+START_MAX_AGE_S = 900    # an older SessionStart reading is not a start value (1.0.3)
 
 
 def _fresh(reading):
@@ -208,8 +210,19 @@ def is_empty(record):
 
 
 def _append(record, nav):
-    if not is_empty(record):
-        ledger.append(record, nav / "history.jsonl")
+    """Append a session record. An empty one is dropped, unless the account %
+    rose meanwhile: with no local tokens that rise is external usage, so it is
+    kept as an observation (kind "external", external_pct = the rise). It has
+    no tokens and no tasks, so it never counts as a learned session."""
+    if is_empty(record):
+        rise = external.account_delta(record)
+        if not rise:
+            return
+        record["kind"] = "external"
+        record["external_pct"] = rise
+        record["notes"] = "; ".join(x for x in ("external-usage observation: no local tokens",
+                                                record.get("notes")) if x)
+    ledger.append(record, nav / "history.jsonl")
 
 
 def build_record(state, end_reading=None, ended_cleanly=True, reason=None, ts_end=None, tasks=None):
@@ -222,12 +235,12 @@ def build_record(state, end_reading=None, ended_cleanly=True, reason=None, ts_en
     model = start.get("model") or (max(models, key=models.get) if models else None)
     notes = []
     for label, r in (("start", start_account), ("end", end_account)):
-        if r is None:
+        if label == "start" and start.get("dropped"):
+            notes.append(f"start: {start['dropped']}")
+        elif r is None:
             notes.append(f"{label}: no account reading")
         elif r.get("stale"):
             notes.append(f"{label}: account reading from {r['source']} is stale (age {r['age_s']}s)")
-    if start.get("dropped"):
-        notes.append(f"start: {start['dropped']}")
     parts = build_parts(state)
     if parts:
         notes.append("late baseline" if len(parts) == 1 else f"window reset: {len(parts)} parts")
@@ -279,10 +292,16 @@ def on_start(payload, nav, now=None, cache_path=None):
     if _read_json(path):  # resume/compact of a live session: keep the original start
         return
     start = snapshot(payload, nav, now, cache_path)
-    if start["account"] and start["account"].get("expired"):
+    acc = start["account"]
+    if acc and acc.get("expired"):
         # From a 5-hour window that has reset since: not a start value.
         start["account"] = None
         start["dropped"] = "account reading from an expired window"
+    elif acc and (acc.get("age_s") is None or acc["age_s"] > START_MAX_AGE_S):
+        # Older than 15 min: usage between it and now (e.g. claude.ai) would be
+        # charged to this session. The first fresh reading becomes the baseline.
+        start["account"] = None
+        start["dropped"] = f"account reading from {acc['source']} older than 15 min (age {acc.get('age_s')}s)"
     _write_json(path, {"session_id": session_id,
                        "start": start,
                        "helpers": helpers_for(nav.parent),

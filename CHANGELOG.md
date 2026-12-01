@@ -12,8 +12,9 @@ A patch for current users: calibration could stay at "cold start (0 of 5)" forev
 - **Late baseline.** `SessionStart` runs before the statusline has drawn, so its account reading is usually the previous session's snapshot, often hours old. The recorder now tracks "segments": each starts at the first `Stop` with a fresh reading and the token totals at that moment, and grows with later fresh readings. When the start reading is missing (for example, `/navitok:plan` created `.navitok/` mid-session) or from another window, the first segment is the baseline. Segments are stored as the record's `parts` (already in ledger schema 2), each with its own `local_tokens`. The whole-session `local_tokens` is still recorded for the task estimates.
 - **Mid-session 5-hour reset.** A session whose window reset in the middle (e.g. 56% → 3%) was discarded as "unexplained reset". A fresh reading with a different `resets_at` (or a lower % when `resets_at` is unknown) now closes the segment and opens a new one, and the session is measured as the sum of its parts.
 - **Reset-aware readings.** Readings now carry `expired` (their 5-hour window has already reset). An expired reading is never used as a session's start value; the record notes "start: account reading from an expired window".
+- **Start readings older than 15 minutes are not used either**, even from the same window: usage between them and the session start (e.g. claude.ai) would be charged to the session. The first fresh reading becomes the baseline instead.
 - **Calibration uses measured pairs.** `external.usage_pair` returns the account delta and the weighted tokens of the same span: from `parts` when every part has tokens, else the top-level fields. `pct_per_token` uses it, and `account_delta` prefers parts over the top-level fields.
-- **No empty records.** A record with no tokens and no finished tasks (e.g. `claude --resume` closed straight away, or the leftover state of such a resume flushed at the next start) is no longer written. A resume with real work is still recorded, counting only the new work.
+- **No empty session records.** A record with no tokens and no finished tasks (e.g. `claude --resume` closed straight away, or the leftover state of such a resume flushed at the next start) is no longer written as a session. If the account % rose meanwhile, that rise is external usage, so it is kept as an observation: `kind: "external"` with `external_pct` set to the rise (new optional ledger field). It never counts as a learned session. A resume with real work is still recorded, counting only the new work.
 - **`PYTHONUTF8=1` in `hooks/run.sh`** for every Python it starts. A backstop: the entry points already read stdin as UTF-8 bytes, reconfigure stdout, and open every text file with `encoding="utf-8"`.
 
 ### Checked, not a bug
@@ -22,7 +23,7 @@ A patch for current users: calibration could stay at "cold start (0 of 5)" forev
 - **Re-planning** (`/navitok:plan` re-price) never touches `history.jsonl`; tasks finished after a re-plan are still counted. Regression test added.
 - **Missing `SessionEnd`** (window closed): already recovered at the next `SessionStart`.
 
-Old records are left as they are: their missing or stale start readings cannot be repaired. 10 new tests.
+Old records are left as they are: their missing or stale start readings cannot be repaired. 13 new tests.
 
 ## [1.0.2] - 2026-11-28
 
