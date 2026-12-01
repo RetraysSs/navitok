@@ -1,6 +1,29 @@
 # Handoff
 
-## Last sprint: 1.0.2 (patch for current users), done
+## Last sprint: 1.0.3 = Sprint A (recording and calibration fixes), done
+
+- **Commit:** `8c2f130 fix: late baseline and window-reset parts so calibration can start (v1.0.3)`. Tests 310 pass, 1 skipped (pty on Windows); 10 new. Version 1.0.3 in `plugin.json` and `marketplace.json`. Release notes in `docs/releases/v1.0.3.md`. **Not pushed, not tagged** (needs approval). `origin/main` already has 1.0.2, but there is no `v1.0.2` tag.
+- **Evidence (real Windows project, read only, nothing copied):** 5 records, 4 with tokens, but only 2 had a usable account delta. Causes: (1) the start reading was missing (`.navitok/` was created mid-session); (2) a start reading 14 h old from a window that had already reset (56 → 3, discarded); (3) an empty record from a resume. `pct_per_token` needs 5 usable sessions, so calibration stayed at "0 of 5".
+- **Disproved with evidence:** the Ü path (transcripts found, snapshot written, real `statusLine` command runs under `sh`); shell/quoting; missing `SessionEnd` (already recovered); re-plan orphaning history (`plan.py` never touches it). Details in `docs/data-sources.md` "Session readings and windows".
+- **Check B (second gate, the maintainer's suspicion "skill not loaded in plain sessions"):** not confirmed in this project. Every session invoked `/navitok:*` commands, 32 tasks are `done` in `plan.json`, and the records hold 24/2/3/0 finished, estimated tasks. Once `pct_per_token` exists, 3 old records count. The risk remains for users who never run a navitok command; see 1.0.5.
+- **Design:** `state["segments"]` in the session state file; `parts` in the record only when they add something (a late baseline, or more than 1 segment). `external.usage_pair` is used by `pct_per_token`; `account_delta` prefers parts. Window = `session_resets_at` ± 300 s, else "% did not drop".
+- **Decisions to review:** (1) A stale but non-expired start reading is still the top-level start value (as before) and the base of the first segment when it is in the same window. (2) Empty = no tokens and no finished tasks, so a session with an account delta but 0 tokens is not written either. (3) Tokens used between the last reading before a reset and the first one after it are left out of the parts (on purpose, they cannot be split).
+- **Not changed:** the "reading stale" message. Readings are stale after 10 min without a statusline render, and the SessionStart reading is always old. Recording no longer depends on it, but how status words it belongs to Sprint B.
+- **Lesson again:** quoted heredocs with Python `'''...'''` turned `\\` + newline and `"\\n"` into real characters, twice. Use the Write/Edit tools for Python source.
+
+## Next: Sprint B = 1.0.4 (visibility and docs), approved scope
+
+1. Hook failures never block, but go to `~/.navitok/errors.log` (today they go to `.navitok/hook-errors.log` per project, which nobody sees). A one-line warning in `/navitok:status` and the statusline when the log has new entries.
+2. `/navitok:setup check` gains "recording health": last recorded session time, sessions with/without token data, snapshot age, recent hook errors, a non-ASCII home path warning.
+3. Status label as **two counters**, e.g. `usage model 2/5 · task estimates 0/5` (the maintainer's decision), so progress is visible. Also reword "reading stale".
+4. README: restart (or `/reload-plugins`) needed after `/plugin install`; troubleshooting entry "always cold start".
+5. Version 1.0.4 + CHANGELOG. Commit locally, no push.
+
+## After B: 1.0.5 (overhead feedback), not planned yet
+
+plan/status/checkpoint and the per-task fit check cost tokens, which can exceed the savings on small jobs. **Measure first**, then slim `SKILL.md`, skip the fit check when far from the limit, and add a break-even note. Candidate in the same item: the SessionStart handoff line carries a short reminder (statuses, fit check), for sessions where the navitok skill is never loaded (check B did not confirm this in practice, but nothing guards it).
+
+## Previous sprint: 1.0.2 (patch for current users), done
 
 - **Commit:** `ee2f15d feat: stable statusline launcher, manual reading kept, CI (v1.0.2)`. Tests 302 pass, 1 skipped (the pty test on Windows); 12 new. Version 1.0.2 in `plugin.json` and `marketplace.json`. Release notes in `docs/releases/v1.0.2.md`. **Not pushed, not tagged:** push and tag need the maintainer's approval.
 - **Statusline survives updates (t1):** stable launcher, the maintainer did not pick between the two options, so I went with my recommendation. Docs (recorded in `docs/data-sources.md`): `CLAUDE_PLUGIN_ROOT` is the versioned `cache/<mkt>/<plugin>/<version>/`, which is removed 14 days after an update; `CLAUDE_PLUGIN_DATA` survives updates but is not available to Bash tool commands; `statusLine.command` gets no `${...}` expansion. Result: `setup --apply` writes `~/.navitok/navitok-statusline.py` (a copy of `scripts/statusline_launcher.py`) plus `~/.navitok/plugin_root`. The launcher runs that root, or else the newest non-`.orphaned_at` navitok in the plugin cache, or else prints nothing. `run.sh start` runs `statusline.py refresh` when the launcher exists or `CLAUDE_PLUGIN_DATA` is set. It updates `plugin_root`, and it prints one line (once per setting and root; marker in `${CLAUDE_PLUGIN_DATA}/statusline-notice.json`) when the setting points at another version's `scripts/statusline.py`. The doctor shows that case as the gap `navitok-old`. Live: `run.sh start` with a temp HOME and an old 1.0.1 setting printed the line once, then stayed silent.
