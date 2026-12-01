@@ -3,7 +3,8 @@
 Deterministic, stdlib only, never calls the model (ROADMAP §4.1-4.2).
 
   Tier 0  recompute the schedule from the latest usage reading (every prompt).
-  Tier 1  print ONE line for Claude only when the fit status changes.
+  Tier 1  print ONE line for Claude only when the fit status changes (the
+          current release, or since 1.0.5b the next open task: §10.2).
   Tier 2  detect replan triggers (§10.4). They are only *offered* at the next
           task boundary; this script never edits plan.json.
 
@@ -261,6 +262,37 @@ def notice(sched, prev):
     return line
 
 
+def next_open_task(plan):
+    """Id of the first `todo` task in plan order (the one the model starts next), or None."""
+    for rel in plan.get("releases", []):
+        for t in rel["tasks"]:
+            if t.get("status", "todo") == "todo":
+                return t["id"]
+    return None
+
+
+def task_fit_notice(plan, cfg, sched, prev):
+    """1.0.5b: the per-task fit check (§10.2), done by the hook instead of the
+    model. Returns one `navitok:` part only when the next open task turns
+    NO-FIT; `fit_key` in schedule.json keeps it from repeating. Unknown usage
+    keeps the old key and says nothing."""
+    import handoff  # lazy: handoff imports plan and usage_read only
+    old = (prev or {}).get("fit_key")
+    sched["fit_key"] = old
+    tid = next_open_task(plan)
+    if tid is None:
+        return None
+    r = handoff.fit_check(plan, cfg, sched, task_id=tid)
+    if r["verdict"] not in ("FITS", "NO-FIT"):
+        return None
+    key = f"{tid}:{'fits' if r['verdict'] == 'FITS' else 'no-fit'}"
+    sched["fit_key"] = key
+    if r["verdict"] == "NO-FIT" and key != old:
+        return "navitok: next task " + r["line"][len("NO-FIT: "):].replace(
+            " needs up to", " does not fit: it needs up to", 1)
+    return None
+
+
 # --- render -----------------------------------------------------------------
 
 def render_section(sched):
@@ -327,6 +359,9 @@ def recompute(project_dir=".", reading=None, now=None, cache_path=None, use_acco
     prev = load_schedule(project_dir)
     sched = compute(plan, cfg, reading, prev, now)
     line = notice(sched, prev)
+    fit = task_fit_notice(plan, cfg, sched, prev)
+    if fit and not (line and "no longer fits" in line):  # the release notice already says it
+        line = f"{line} {fit}" if line else fit
     planmod._write_json(schedule_path(project_dir), sched)
     threshold = planmod.threshold_for(cfg)
     text = planmod.render(_priced(plan, threshold, cfg), threshold, schedule=render_section(sched))

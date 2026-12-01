@@ -186,7 +186,7 @@ class PluginFiles(unittest.TestCase):
         cmd = (ROOT / "commands/plan.md").read_text(encoding="utf-8")
         self.assertTrue(cmd.startswith("---\ndescription:"))
         self.assertIn("$ARGUMENTS", cmd)
-        skill = (ROOT / "skills/navitok/SKILL.md").read_text(encoding="utf-8")
+        skill = (ROOT / "skills/navitok/references/planning.md").read_text(encoding="utf-8")
         self.assertIn("${CLAUDE_PLUGIN_ROOT}/scripts/plan.py", skill)
         for t in planmod.estimate.BASE:
             self.assertIn(f"`{t}`", skill)

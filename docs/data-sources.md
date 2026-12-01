@@ -330,6 +330,8 @@ Findings:
 
 1.0.5b acts on findings 1 and 2: the fit check moves into the `UserPromptSubmit` hook, the hook re-renders `ROADMAP.md`, and `SKILL.md` is cut to the working-session core.
 
+**Done in 1.0.5b:** `SKILL.md` 16.7 KB → 5.0 KB (references: `planning.md`, `trimming.md`, `setup.md`). The skill no longer runs a fit check. The prompt hook does it and costs ~5 ms more per prompt (median 91 → 96 ms on Windows, synthetic 3-release plan). The before/after token numbers need new sessions: rerun `measure_overhead.py` once a few sessions have run on 1.0.5.
+
 ## Output trimming hook (checked 2026-11-26, https://code.claude.com/docs/en/hooks)
 
 - **`PostToolUse` → `hookSpecificOutput.updatedToolOutput`:** "Replaces the tool's output with the provided value before it is sent to Claude." It works for built-in tools; `updatedMCPToolOutput` is for MCP tools only. It "only changes what Claude sees": the command has already run.

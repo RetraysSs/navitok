@@ -3,22 +3,35 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased] - 1.0.5a
+## [1.0.5] - 2026-12-01
 
-First half of 1.0.5 (overhead feedback). The version number moves to 1.0.5 with 1.0.5b.
+Overhead feedback: navitok's own cost per working session goes down. 1.0.5a measured it; 1.0.5b acts on the measurements.
 
-### Added
+### Changed (1.0.5b)
+
+- **The fit check runs in the hook, not in the model.** The `UserPromptSubmit` hook, which already recomputes the schedule at zero tokens, now also checks the plan's next `todo` task (`remaining ≥ task upper estimate + buffer`, §10.2). It adds one line, `navitok: next task <id> does not fit: …`, only when that task turns to not fitting, and never repeats it while unchanged (`fit_key` in `schedule.json`). The skill no longer runs `handoff.py fit` before each task. That command stays for manual use. In 1.0.5a's measurements this check cost 1.7–7.1% of a session's own tokens, and all 33 checks returned `FITS`.
+- **`SKILL.md` is cut from 16.7 KB to 5.0 KB.** It now holds the working-session core: statuses, notices, checkpoint, resuming and status. The plan flow, Superpowers, Graphify, trimming, setup, the statusline and the panel moved to `references/planning.md`, `trimming.md` and `setup.md`, which are read on demand. `/navitok:plan` and `/navitok:setup` point at them.
+- The model only updates task statuses in `plan.json`. The next prompt's hook re-renders `.navitok/ROADMAP.md`, as it already did on every recompute. The skill no longer asks for `render` during work.
+- The SessionStart handoff line reminds sessions that never load the skill to keep task statuses current. It no longer says "Run handoff.py fit". The reminder survives the 600-character cap.
+- The fit line's "over 10 min old" comes from `usage_read.MAX_AGE_S`, like the panel and the ROADMAP line.
+
+### Fixed (1.0.5b)
+
+- `usage_snapshot_prev.json` was written inside the current window: a second session's statusline payload with a 1-point lower % and no `resets_at` (or a different `resets_at`) counted as a window reset. A window cannot reset before its own reset time, so a reset now needs the old `resets_at` to have passed (300 s tolerance) and a later or missing new `resets_at`. A % drop counts only when the old reset time is unknown.
+
+### Added (1.0.5a)
 
 - **The previous window's last reading is kept.** When the 5-hour window resets, the statusline moves the old window's last reading to `.navitok/usage_snapshot_prev.json` instead of overwriting it, with its time and the session's token count at that moment. Session records use it to close the old window's part, and as the end value when the end reading comes from a later window (note `end: last reading before the window reset`). `usage_read.py previous` prints it for manual readings.
 - `scripts/dev/measure_overhead.py`: measures navitok's own token overhead from transcripts (numbers only). Results in `docs/data-sources.md` ("navitok's own overhead").
 
-### Changed
+### Changed (1.0.5a)
 
 - The last three "stale" texts use the 1.0.4 wording: the panel shows `(over 10 min old)`, the ROADMAP schedule line and `handoff.py fit` say "Last usage reading is over 10 min old". The `SKILL.md` rule that matches on the fit line is updated with it.
 
 ### Tests
 
-- 12 new tests: the statusline's window change, the previous reading and its CLI, session records across a reset (end after the reset, a reset mid-session, another session's reading ignored), and the measurement script.
+- 1.0.5b: 7 new tests: no reset before the old reset time (two), the next task's fit line (once, silent when unknown, skips the `doing` task), a status edit re-renders `ROADMAP.md`, the SessionStart reminder, and the slim `SKILL.md` with its references.
+- 1.0.5a: 12 new tests: the statusline's window change, the previous reading and its CLI, session records across a reset (end after the reset, a reset mid-session, another session's reading ignored), and the measurement script.
 
 ## [1.0.4] - 2026-12-01
 

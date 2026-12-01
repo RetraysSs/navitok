@@ -39,6 +39,10 @@ HANDOFF_FILE = "HANDOFF.md"
 DONE = ("done", "skipped")
 MIN_BUFFER = 2.0  # §10.2, session %
 SUMMARY_MAX = 600  # characters; far below the 10,000-character hook cap
+# 1.0.5b: the SessionStart line reminds sessions that never load the skill to
+# keep statuses current. The fit check itself runs in the UserPromptSubmit hook.
+REMINDER = ('Full handoff: .navitok/HANDOFF.md. Keep task statuses current in .navitok/plan.json '
+            '("status": "doing" at the start, "done" when tested); navitok warns when the next task does not fit.')
 QUIET_SOURCES = ("resume",)  # the conversation is restored, so a summary is noise
 
 
@@ -129,7 +133,7 @@ def fit_check(plan, cfg, sched, task_id=None):
     detail = (f"{task['id']} needs up to {_fmt(hi)}% + {_fmt(buffer)}% buffer = {_fmt(need)}%, "
               f"{_fmt(remaining)}% left before the {_fmt(threshold)}% threshold "
               f"(session at {_fmt(used)}%)")
-    stale = (" Last usage reading is over 10 min old: ask for /usage if unsure."
+    stale = (f" Last usage reading is over {usage_read.MAX_AGE_S // 60} min old: ask for /usage if unsure."
              if out["stale"] else "")
     if remaining >= need:
         out.update(verdict="FITS", line=f"FITS: {detail}.{stale}")
@@ -262,9 +266,11 @@ def summary(project_dir="."):
                 parts.append(f"plan.json now says: {live.strip()}")
     except (OSError, ValueError, planmod.PlanError, KeyError):
         pass
-    parts.append("Full handoff: .navitok/HANDOFF.md. Run handoff.py fit before the next task.")
-    out = " ".join(parts)
-    return out if len(out) <= SUMMARY_MAX else out[:SUMMARY_MAX - 1] + "…"
+    head = " ".join(parts)
+    room = SUMMARY_MAX - len(REMINDER) - 1
+    if len(head) > room:
+        head = head[:room - 1] + "…"
+    return f"{head} {REMINDER}"
 
 
 # --- CLI ----------------------------------------------------------------------------

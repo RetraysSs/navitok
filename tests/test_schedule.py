@@ -272,6 +272,43 @@ class Files(unittest.TestCase):
         self.assertIn("navitok: v0.1 no longer fits", out)
         self.assertEqual(self.hook({"cwd": str(self.root), "prompt": "again"}), (0, ""))
 
+    def test_next_task_no_fit_line_once(self):
+        # 1.0.5b: the hook does the per-task fit check. The release still fits
+        # at 84% (84 + 6 <= 90), but the task plus its buffer does not.
+        p = plan(releases=[{"id": "v0.1", "title": "One",
+                            "tasks": [task("v0.1-t1", 4, status="done"), task("v0.1-t2", 6)]}])
+        (self.nav / "plan.json").write_text(json.dumps(p), encoding="utf-8")
+        _, line = self.recompute(70)
+        self.assertIsNone(line)
+        _, line = self.recompute(84)   # 6 + 2 buffer = 8 > 6 left; release 84 + 6 = 90 fits
+        self.assertIn("navitok: next task v0.1-t2 does not fit", line)
+        self.assertIn("/navitok:checkpoint", line)
+        self.assertNotIn("\n", line)
+        self.assertIsNone(self.recompute(84)[1])          # never repeated while unchanged
+        self.assertIsNone(self.recompute(70)[1])          # back to fits: silent
+        self.assertIn("does not fit", self.recompute(84)[1])
+
+    def test_next_task_fit_skips_doing_task_and_unknown_is_silent(self):
+        p = plan(releases=[{"id": "v0.1", "title": "One",
+                            "tasks": [task("v0.1-t1", 4, status="doing"), task("v0.1-t2", 2)]}])
+        (self.nav / "plan.json").write_text(json.dumps(p), encoding="utf-8")
+        _, line = self.recompute(80)   # t2: 2 + 2 = 4 <= 10 left
+        self.assertIsNone(line)
+        sched, line = sch.recompute(self.root, reading=None, now=NOW, use_account=False)
+        self.assertIsNone(line)
+        self.assertEqual(sched["fit_key"], "v0.1-t2:fits")
+
+    def test_plan_status_edit_rerenders_roadmap(self):
+        # The model only edits statuses; the next prompt's hook re-renders ROADMAP.md.
+        self.recompute(10)
+        p = json.loads((self.nav / "plan.json").read_text(encoding="utf-8"))
+        p["releases"][0]["tasks"][0]["status"] = "done"
+        (self.nav / "plan.json").write_text(json.dumps(p), encoding="utf-8")
+        before = (self.nav / "ROADMAP.md").read_text(encoding="utf-8")
+        self.recompute(10)
+        after = (self.nav / "ROADMAP.md").read_text(encoding="utf-8")
+        self.assertNotEqual(before, after)
+
     def test_hook_never_fails(self):
         (self.nav / "plan.json").write_text("{broken", encoding="utf-8")
         self.assertEqual(self.hook({"cwd": str(self.root)}), (0, ""))

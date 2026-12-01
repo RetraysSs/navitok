@@ -11,7 +11,7 @@ navitok is a Claude Code plugin that plans a project into session-sized releases
 ## What it does
 
 - **Plans in releases that fit.** `/navitok:plan` splits a project into releases of 3–5 tasks. A script prices every task as a range of session % with a confidence score, and no release is planned past the stop threshold (90% at the start, never above 98%).
-- **Checks before every task.** Before each task, the remaining session is checked against the task's upper estimate. If it no longer fits, navitok says so in one line and offers a clean checkpoint and handoff instead of a half-finished prompt.
+- **Checks before every task.** Before each prompt, a hook checks the remaining session against the next task's upper estimate, at zero tokens. If it no longer fits, navitok says so in one line and offers a clean checkpoint and handoff instead of a half-finished prompt.
 - **Follows your real usage.** It reads the account-wide session and weekly % (from the statusline, or a `/usage` reading you give it), so claude.ai and other machines are taken into account. That usage is shown separately and never counted as estimation error.
 - **Learns from your history.** Every session is recorded locally. After a few sessions the ranges and the threshold calibrate to your own numbers.
 - **Costs nothing to watch.** The statusline, the terminal panel and the hooks are plain Python scripts that read local files. They make no model calls and no network calls.

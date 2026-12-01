@@ -577,6 +577,10 @@ If a sprint spans more than one session, record each session separately.
 - [ ] Checkpoint and setup stay as they are for now
 - [ ] **Before/after.** After 1.0.5b, rerun `scripts/dev/measure_overhead.py` on new sessions and put the before/after numbers in the README
 
+**1.0.5c — Lite mode and break-even note `S`** (proposed in 1.0.5b, not planned yet: it did not fit 1.0.5b, and its scope needs the maintainer's definition)
+- [ ] **Lite mode** for small jobs: what it turns off (e.g. no plan, statusline and hooks only) to be decided
+- [ ] **Break-even note** in the README: when navitok's overhead pays for itself, from the before/after numbers
+
 ### v1.1 — Learning across projects
 
 **Goal:** a new project starts from what navitok has already learned about *this user*, not only from the maintainer's seed. Today calibration is per project (`.navitok/calibration.json`), and every new project starts from the built-in seed (v0.0–v0.2 dogfood records: one maintainer, Pro, one project). Planned as four one-session sprints, using the same rules as §5. Everything stays local.
@@ -680,7 +684,7 @@ else:
 
 Confidence (0–100): `min(100, n × 5) × (1 − min(1, sigma_err / 10))`
 
-### 10.2 Fit check (before every task)
+### 10.2 Fit check (before every task; run by the `UserPromptSubmit` hook since 1.0.5b)
 
 ```
 remaining = threshold − current_session_pct

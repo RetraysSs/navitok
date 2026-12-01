@@ -188,7 +188,17 @@ class Project(unittest.TestCase):
 
     def test_summary_is_capped(self):
         (self.nav / "HANDOFF.md").write_text("> Resume: " + "x" * 5000 + "\n", encoding="utf-8")
-        self.assertEqual(len(handoff.summary(self.root)), handoff.SUMMARY_MAX)
+        s = handoff.summary(self.root)
+        self.assertEqual(len(s), handoff.SUMMARY_MAX)
+        self.assertTrue(s.endswith(handoff.REMINDER))   # the reminder survives the cap
+
+    def test_summary_reminds_of_statuses_not_fit(self):
+        # 1.0.5b: for sessions that never load the skill; the hook does the fit check.
+        handoff.write_handoff(self.root, [], NOW)
+        s = handoff.summary(self.root)
+        self.assertIn('"status": "doing"', s)
+        self.assertIn('"done"', s)
+        self.assertNotIn("handoff.py fit", s)
 
     def test_no_handoff(self):
         self.assertIsNone(handoff.summary(self.root))
@@ -250,10 +260,22 @@ class PluginFiles(unittest.TestCase):
         self.assertIn("Checkpoint flow", text)
         self.assertIn("## Checkpoint flow", (ROOT / "skills" / "navitok" / "SKILL.md").read_text(encoding="utf-8"))
 
-    def test_skill_has_fit_rule(self):
+    def test_skill_leaves_fit_to_the_hook(self):
+        # 1.0.5b: the hook checks the next task; the skill acts on its notice.
         text = (ROOT / "skills" / "navitok" / "SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("handoff.py\" fit", text)
-        self.assertIn("NO-FIT", text)
+        self.assertIn("Do not run a fit check before each task", text)
+        self.assertIn("next task … does not fit", text)
+        self.assertIn("over 10 min old", text)
+
+    def test_skill_is_slim_and_references_exist(self):
+        skill = ROOT / "skills" / "navitok" / "SKILL.md"
+        self.assertLessEqual(len(skill.read_bytes()), 7 * 1024)
+        text = skill.read_text(encoding="utf-8")
+        for name in ("planning.md", "trimming.md", "setup.md"):
+            self.assertIn(f"`{name}`", text)
+            self.assertTrue((skill.parent / "references" / name).is_file(), name)
+        for cmd, ref in (("plan", "planning.md"), ("setup", "setup.md")):
+            self.assertIn(f"references/{ref}", (ROOT / "commands" / f"{cmd}.md").read_text(encoding="utf-8"))
 
     def test_session_start_runs_handoff(self):
         text = (ROOT / "hooks" / "run.sh").read_text(encoding="utf-8")
