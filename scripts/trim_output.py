@@ -224,8 +224,9 @@ def hook_main(stdin=None):
         out = handle(json.loads(raw.decode("utf-8-sig", errors="replace") or "{}"))
         if out:
             sys.stdout.buffer.write(json.dumps(out, ensure_ascii=False).encode("utf-8"))
-    except Exception:
-        pass  # never break the user's session: the original output stays
+    except Exception as exc:  # the original output stays; log it for /navitok:setup (1.0.4)
+        import errlog
+        errlog.record("trim", exc)
     return 0
 
 

@@ -112,6 +112,19 @@ def usage_pair(record):
 def pct_per_token(records):
     """Fit % per weighted token, or None until MIN_SESSIONS usable sessions.
     A recorded external_pct is subtracted first (that session is clean)."""
+    ratios = usage_ratios(records)
+    if len(ratios) < MIN_SESSIONS:
+        return None
+    return quantile(ratios, RATIO_QUANTILE)
+
+
+def usage_samples(records):
+    """How many sessions the usage model (pct_per_token) can learn from (1.0.4)."""
+    return len(usage_ratios(records))
+
+
+def usage_ratios(records):
+    """% per weighted token of every usable session record."""
     ratios = []
     for r in records:
         if r.get("outlier") is True:
@@ -122,9 +135,7 @@ def pct_per_token(records):
         if _num(r.get("external_pct")):
             d = max(0.0, d - r["external_pct"])
         ratios.append(d / w)
-    if len(ratios) < MIN_SESSIONS:
-        return None
-    return quantile(ratios, RATIO_QUANTILE)
+    return ratios
 
 
 def local_pct(record, ppt):

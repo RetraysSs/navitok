@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+import _isolate  # noqa: E402,F401  (NAVITOK_HOME in a temp folder)
 import usage_read as ur  # noqa: E402
 
 NOW = datetime(2026, 1, 1, 12, 0, 0, tzinfo=timezone.utc)

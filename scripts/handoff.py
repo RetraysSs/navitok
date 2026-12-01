@@ -285,8 +285,9 @@ def hook_main(stdin=None):
                 out.flush()
             else:
                 sys.stdout.write(text + "\n")
-    except Exception:  # never break the user's session
-        pass
+    except Exception as exc:  # never block the session; log it for /navitok:setup (1.0.4)
+        import errlog
+        errlog.record("handoff", exc, (locals().get("payload") or {}).get("cwd"))
     return 0
 
 

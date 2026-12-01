@@ -157,7 +157,7 @@ Give them the real path: `${CLAUDE_PLUGIN_ROOT}` expanded. Suggest an alias such
 
 For `/navitok:setup`, or when the user asks what navitok can use:
 
-1. Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/doctor.py" check` in the project root and show the table as is. It is read-only.
+1. Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/doctor.py" check` in the project root and show the table as is. It is read-only, except that it marks the hook errors it lists as seen (`~/.navitok/errors.seen`). If the **Recording health** row lists hook errors, show them and suggest opening an issue if they repeat.
 2. If `.navitok/config.json` is missing, or the user wants to change it, ask the wizard questions in one go, and offer these choices:
    - **plan:** `pro`, `max5x`, `max20x` or `api`;
    - **mode:** `strict` (never start a release that does not fit) or `flex`;

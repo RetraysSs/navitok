@@ -10,6 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
+import _isolate  # noqa: E402,F401  (NAVITOK_HOME in a temp folder)
 import calibrate  # noqa: E402
 import estimate  # noqa: E402
 import external  # noqa: E402
@@ -212,12 +213,15 @@ class RealLedger(unittest.TestCase):
         # The maintainer's sprints were overestimated: learned feature cost is below the cold start.
         self.assertLess(cal["types"]["feature"]["mean"], estimate.BASE["feature"][1])
         # Local usage explains most of the account delta: external stays small per session.
-        exts = [s["external_pct"] for s in cal["sessions"] if s["external_pct"] is not None]
-        self.assertTrue(exts and max(exts) < 5)
+        # Median, not max (1.0.4): the v1.0.3 record has ~14% external (claude.ai
+        # review messages and replies outside the sprint), a real observation.
+        exts = sorted(s["external_pct"] for s in cal["sessions"] if s["external_pct"] is not None)
+        self.assertTrue(exts and exts[len(exts) // 2] < 5)
 
 
 class Integration(unittest.TestCase):
     def setUp(self):
+        _isolate.reset()
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name) / "Proje ÜNSAL"
         self.nav = self.root / ".navitok"
@@ -310,7 +314,7 @@ class Integration(unittest.TestCase):
 
     def test_status_text(self):
         cold = calibrate.status_text(self.root)
-        self.assertIn("cold start (0 of 5", cold)
+        self.assertIn("cold start (usage model 0/5 · task estimates 0/5)", cold)
         self.assertIn("external usage unknown", cold)
         self.write_history(history(LOW))
         calibrate.update(self.root, NOW)

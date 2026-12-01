@@ -9,6 +9,7 @@ from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 sys.path.insert(0, str(SCRIPTS))
+import _isolate  # noqa: E402,F401  (NAVITOK_HOME in a temp folder)
 import ledger  # noqa: E402
 
 WRITER = """

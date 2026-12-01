@@ -13,6 +13,8 @@ import time
 import unittest
 from pathlib import Path
 
+import _isolate  # noqa: E402,F401  (NAVITOK_HOME in a temp folder)
+
 ROOT = Path(__file__).resolve().parent.parent
 WATCH = ROOT / "scripts" / "watch.py"
 

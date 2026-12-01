@@ -288,6 +288,12 @@ Plugins reference and plugin loading docs, via a web-fetch subagent (quotes as i
 - Claude Code names a project's transcript folder by replacing every non-alphanumeric character of the path, including non-ASCII letters, with `-` (`C:\Users\ÜNSAL\Desktop\x` → `C--Users--NSAL-Desktop-x`). navitok does not rebuild that name: hooks receive `transcript_path` in their JSON, so this is not a source of errors. Observed on disk, not documented.
 - With `powershell -Command "... | sh run.sh"`, Windows PowerShell 5.1 re-encodes piped text with `$OutputEncoding` (ASCII), which turns `Ü` into `?`. Claude Code hands stdin straight to the command (no PowerShell pipeline), which was verified to record correctly; the case only matters for hand-written wrappers.
 
+### Hook error log (1.0.4)
+
+- navitok's own file, not a Claude Code source: `~/.navitok/errors.log`, one line per hook failure (`<UTC ISO> [<hook>] <project>: <Type>: <message>`), for every project. It replaces the per-project `.navitok/hook-errors.log` (old files are left in place, not read). Past 256 KB it is cut to the newest 200 lines.
+- `~/.navitok/errors.seen` holds the newest timestamp `doctor.py check` has listed. The statusline and `calibrate.py status` warn while newer lines exist. The statusline only stats both files and reads the log only when it is newer than the marker.
+- `NAVITOK_HOME` overrides `~/.navitok` for this log. The test suite sets it to a temporary folder (`tests/_isolate.py`), so tests never touch the user's real log.
+
 ## Output trimming hook (checked 2026-11-26, https://code.claude.com/docs/en/hooks)
 
 - **`PostToolUse` → `hookSpecificOutput.updatedToolOutput`:** "Replaces the tool's output with the provided value before it is sent to Claude." It works for built-in tools; `updatedMCPToolOutput` is for MCP tools only. It "only changes what Claude sees": the command has already run.

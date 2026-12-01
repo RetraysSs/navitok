@@ -24,6 +24,8 @@ navitok is a Claude Code plugin that plans a project into session-sized releases
 /navitok:setup
 ```
 
+**After `/plugin install` (or an update), restart Claude Code or run `/reload-plugins`.** The hooks that record your sessions are loaded only then. Until then nothing is recorded and calibration stays at cold start.
+
 Needs Python 3.10+ (standard library only). On Windows, `python` works where `python3` is the Microsoft Store alias.
 
 **Windows: needs Git for Windows (Git Bash).** Claude Code runs plugin hooks and the statusline as shell commands: `sh` on macOS and Linux, Git Bash on Windows. Without Git Bash it falls back to PowerShell, where navitok's hooks and statusline fail. Install Git for Windows from https://git-scm.com/downloads/win (or `winget install --id Git.Git -e`) and restart Claude Code. If Git Bash is installed where Claude Code doesn't find it, set `CLAUDE_CODE_GIT_BASH_PATH` to its `bash.exe`. `/navitok:setup` checks for a working shell and shows these steps when it is missing.
@@ -186,6 +188,19 @@ The hook only sees commands that succeed: Claude Code does not run `PostToolUse`
 **Why are the first estimates so wide?** They are cold-start ranges with low confidence. In navitok's own build the early ranges overestimated by 2–10×. After a few recorded sessions they calibrate to your usage (see below).
 
 **Does it work on Windows?** Yes. navitok was built on Windows 11, and the tests run there. Use `python` where `python3` is the Store alias.
+
+### Troubleshooting
+
+**It always says "cold start".** `/navitok:status` shows two counters, e.g. `usage model 2/5 · task estimates 0/5`. The **usage model** (how much of your limit a token costs) needs 5 sessions with token data and an account reading at both ends. **Task estimates** also need finished tasks with estimates, from `/navitok:plan`. If a counter never moves:
+
+1. Restart Claude Code (or `/reload-plugins`) after installing or updating, so the hooks load.
+2. Run `/navitok:setup` and look at the **Recording health** row: when the last session was recorded, how many sessions have token data, the statusline snapshot's age, and any hook errors.
+3. Set up the statusline. It is the fresh source of the account reading; without it most sessions have no reading at their start or end.
+4. Start Claude Code in the folder that holds `.navitok/`. Sessions started in another folder are not recorded.
+
+**"⚠ N hook errors" in the statusline or status.** navitok's hooks never block a session, so a failure is written to `~/.navitok/errors.log` instead (one log for all projects). `/navitok:setup` lists the newest errors and marks them as seen, which clears the warning. Please open an issue with the lines if they keep coming back.
+
+**"Last reading is over 10 min old".** Normal at session start and when the statusline has not drawn for a while. It refreshes on its own while the statusline runs, or give a `/usage` reading.
 
 ## Built with navitok
 

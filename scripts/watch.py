@@ -164,7 +164,8 @@ def frame(state, width=WIDTH, height=HEIGHT):
     if cal.get("learned"):
         conf = f"Confidence {cal.get('confidence', 0)}/100 · {cal.get('n', 0)} learned sessions"
     else:
-        conf = f"Confidence {cal.get('confidence', 0)}/100 · cold start ({cal.get('n', 0)} of 5 sessions)"
+        u, t = min(int(cal.get("n_usage") or 0), 5), min(int(cal.get("n") or 0), 5)
+        conf = f"Confidence {cal.get('confidence', 0)}/100 · cold start (usage {u}/5 · tasks {t}/5)"
     lines.append(f"{conf} · usage: {state['source']}")
     lines.append("")
 

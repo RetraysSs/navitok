@@ -13,6 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
+import _isolate  # noqa: E402,F401  (NAVITOK_HOME in a temp folder)
 import doctor  # noqa: E402
 
 NO_CLI = lambda name: None  # noqa: E731
@@ -24,6 +25,7 @@ def files(root):
 
 class Base(unittest.TestCase):
     def setUp(self):
+        _isolate.reset()
         self.tmp = tempfile.TemporaryDirectory()
         base = Path(self.tmp.name)
         self.home = base / "home Ü"
@@ -50,10 +52,10 @@ class CleanMachine(Base):
     def test_reports_every_gap_and_changes_nothing(self):
         before = files(self.home), files(self.proj)
         rows = self.rows()
-        self.assertEqual(list(rows), ["python", "shell", "project", "usage", "statusline", "trimming",
+        self.assertEqual(list(rows), ["python", "shell", "project", "usage", "recording", "statusline", "trimming",
                                       "superpowers", "graphify"])
         self.assertTrue(rows["python"]["ok"])
-        for key in ("shell", "project", "usage", "statusline", "trimming", "superpowers", "graphify"):
+        for key in ("shell", "project", "usage", "recording", "statusline", "trimming", "superpowers", "graphify"):
             self.assertFalse(rows[key]["ok"], key)
             self.assertTrue(rows[key]["fix"], key)
         self.assertIn("no .navitok/", rows["project"]["detail"])
@@ -65,7 +67,7 @@ class CleanMachine(Base):
         self.assertIn("$ uv tool install graphifyy", rows["graphify"]["fix"])
         self.assertTrue(any("graphify update ." in c for c in rows["graphify"]["fix"]))
         text = doctor.render(list(rows.values()))
-        self.assertEqual(text.count(doctor.GAP), 7)
+        self.assertEqual(text.count(doctor.GAP), 8)
         self.assertIn("Required: missing POSIX shell (sh)", text)
         self.assertIn("Nothing was installed or changed", text)
         self.assertIn("`uv tool install graphifyy`<br>or: pipx install graphifyy", text)
@@ -81,7 +83,7 @@ class CleanMachine(Base):
         buf = io.StringIO()
         with redirect_stdout(buf):
             self.assertEqual(doctor.main(["check", "--json", "--project-dir", str(self.proj)]), 0)
-        self.assertEqual(len(json.loads(buf.getvalue())), 8)
+        self.assertEqual(len(json.loads(buf.getvalue())), 9)
 
 
 class Shell(unittest.TestCase):

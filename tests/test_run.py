@@ -11,6 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 RUN = ROOT / "scripts" / "run.py"
 sys.path.insert(0, str(ROOT / "scripts"))
+import _isolate  # noqa: E402,F401  (NAVITOK_HOME in a temp folder)
 import run as runmod  # noqa: E402
 
 GEN = """import sys

@@ -4,9 +4,12 @@
       One table of everything navitok can use: Python, a POSIX shell (Git Bash
       on Windows, `sh -c 'echo ok'` is the only command it runs), the project's .navitok/
       state, the account usage source, the statusline, output trimming,
-      Superpowers and Graphify. Each row: ✅ / ❌, why it helps, and the command
+      Superpowers and Graphify, and recording health (1.0.4: last recorded
+      session, sessions with/without token data, snapshot age, new hook errors
+      from ~/.navitok/errors.log). Each row: ✅ / ❌, why it helps, and the command
       that would fix a gap. Read-only: it reads local files and PATH, runs
-      only that shell probe, installs nothing, changes nothing.
+      only that shell probe, installs nothing, changes nothing. Its one write
+      is ~/.navitok/errors.seen, which marks the listed hook errors as seen.
 
   doctor.py wizard [--plan P] [--mode strict|flex] [--trim on|off]
                    [--statusline on|off] [--project-dir DIR]
@@ -26,6 +29,7 @@ import os
 import shlex
 import shutil
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent
@@ -230,9 +234,68 @@ def check_graphify(project_dir, which=shutil.which):
                 fix)
 
 
-def run_checks(project_dir=".", home=None, which=shutil.which, run_sh=_run_sh):
+ERRORS_SHOWN = 3
+
+
+def _ago(seconds):
+    if seconds is None:
+        return "unknown age"
+    seconds = max(0, int(seconds))
+    if seconds < 3600:
+        return f"{seconds // 60} min ago"
+    if seconds < 86400:
+        return f"{seconds // 3600} h ago"
+    return f"{seconds // 86400} d ago"
+
+
+def check_recording(project_dir, home, nav_home=None, now=None):
+    """Recording health (1.0.4): is the session recorder producing records that
+    calibration can learn from? Reads .navitok/history.jsonl, the statusline
+    snapshot and ~/.navitok/errors.log. A non-ASCII home path is only noted:
+    it was ruled out as a cause in 1.0.3, but it is the first thing to rule out."""
+    import errlog
+    import external
+    import ledger
+    now = now or datetime.now(timezone.utc)
+    nav = Path(project_dir) / ".navitok"
+    notes, fix = [], []
+    records = [r for r in ledger.read_all(nav / "history.jsonl") if r.get("kind") != "external"] \
+        if (nav / "history.jsonl").is_file() else []
+    with_tokens = sum(1 for r in records if external.weighted_tokens(r) is not None)
+    if records:
+        last = max((usage_read.parse_ts(r.get("ts_end")) for r in records if r.get("ts_end")),
+                   default=None)
+        notes.append(f"last session recorded {_ago((now - last).total_seconds()) if last else 'at unknown time'}; "
+                     f"{len(records)} session{'s' if len(records) != 1 else ''}, {with_tokens} with token data, "
+                     f"{len(records) - with_tokens} without")
+    else:
+        notes.append("no session recorded yet")
+        fix.append("records appear after a session ends in a project with .navitok/; "
+                   "restart Claude Code (or /reload-plugins) after installing")
+    snap = usage_read.read_statusline_snapshot(nav / statusline.SNAPSHOT_FILE, now=now)
+    notes.append(f"statusline snapshot {_ago(snap.get('age_s'))}" if snap else "no statusline snapshot")
+    errors = errlog.unseen(nav_home)
+    if errors:
+        notes.append(f"{len(errors)} new hook error{'s' if len(errors) != 1 else ''}, newest: "
+                     + " / ".join(errors[-ERRORS_SHOWN:]))
+        fix.append(f"full log: ~/.navitok/{errlog.LOG_NAME} (shown errors are marked seen)")
+    else:
+        notes.append("no new hook errors")
+    if not str(home).isascii():
+        notes.append("home path has non-ASCII characters: supported, and ruled out as a cause in 1.0.3")
+    if records and not with_tokens:
+        fix.append("no record has token data: check that the hooks run (claude --debug) "
+                   "and that the transcript folder is readable")
+    ok = bool(records) and bool(with_tokens) and not errors
+    return _row("recording", "Recording health", ok, "; ".join(notes),
+                "calibration learns only from recorded sessions with token data and "
+                "account readings at both ends", fix)
+
+
+def run_checks(project_dir=".", home=None, which=shutil.which, run_sh=_run_sh, nav_home=None):
     home = home or os.path.expanduser("~")
     return [check_python(), check_shell(which, run_sh), check_project(project_dir), check_usage(project_dir, home),
+            check_recording(project_dir, home, nav_home),
             check_statusline(project_dir, home), check_trimming(project_dir),
             check_superpowers(project_dir, home), check_graphify(project_dir, which)]
 
@@ -320,6 +383,8 @@ def main(argv=None):
         if args.cmd == "check":
             rows = run_checks(args.project_dir)
             print(json.dumps(rows, ensure_ascii=False, indent=2) if args.json else render(rows))
+            import errlog
+            errlog.mark_seen()  # the only write: the errors shown are now seen (1.0.4)
             return 0
         print("\n".join(wizard(args.project_dir, args.plan, args.mode, args.trim, args.statusline)))
         return 0

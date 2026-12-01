@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+import _isolate  # noqa: E402,F401  (NAVITOK_HOME in a temp folder)
 import hook_session as hs  # noqa: E402
 import external  # noqa: E402
 import ledger  # noqa: E402

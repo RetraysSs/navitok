@@ -361,13 +361,10 @@ def main(argv=None):
         nav = _navitok_dir(payload)
         if nav:
             handler(payload, nav)
-    except Exception as exc:  # never break the user's session
-        try:
-            if "nav" in locals() and nav:
-                with open(nav / "hook-errors.log", "a", encoding="utf-8") as f:
-                    f.write(f"{usage_read.iso(_now())} {argv[:1]} {type(exc).__name__}: {exc}\n")
-        except Exception:
-            pass
+    except Exception as exc:  # never block the session; log it for /navitok:setup (1.0.4)
+        import errlog
+        nav = locals().get("nav")
+        errlog.record((argv or ["?"])[0], exc, nav.parent if nav else None)
     return 0
 
 

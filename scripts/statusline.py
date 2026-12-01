@@ -32,8 +32,12 @@
       because every message re-reads the whole context: /navitok:checkpoint
       writes the handoff, and a fresh session continues from it.
 
-Speed: imports only the standard library, reads at most four small files,
-no network, no model calls.
+      While ~/.navitok/errors.log has entries newer than the last
+      `/navitok:setup check`, it adds `⚠ N hook errors: /navitok:setup check`.
+
+Speed: imports only the standard library, reads at most four small files
+plus two file stats for the error log (the log itself only when it is newer
+than its seen marker), no network, no model calls.
 """
 
 from __future__ import annotations
@@ -148,7 +152,10 @@ def context_hint(nav, payload):
 def segment(nav, payload):
     line = _segment(nav, payload)
     hint = context_hint(nav, payload)
-    return line + SEP + hint if hint else line
+    line = line + SEP + hint if hint else line
+    import errlog  # 1.0.4: unseen hook errors from ~/.navitok/errors.log
+    warn = errlog.warning()
+    return line + SEP + warn if warn else line
 
 
 def _segment(nav, payload):
@@ -183,7 +190,13 @@ def _segment(nav, payload):
     if _num(w_pct):
         parts.append(f"week {_pct(w_pct)}{ext_txt}")
     conf = cal.get("confidence")
-    parts.append(f"conf {conf:.0f}" if _num(conf) else "cold start")
+    if cal.get("learned") and _num(conf):
+        parts.append(f"conf {conf:.0f}")
+    elif cal:  # 1.0.4: show what calibration still needs, as two counters
+        u, t = min(int(cal.get("n_usage") or 0), 5), min(int(cal.get("n") or 0), 5)
+        parts.append(f"cold start: usage {u}/5 · tasks {t}/5")
+    else:
+        parts.append("cold start")
     return SEP.join(parts)
 
 

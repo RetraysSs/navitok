@@ -374,13 +374,9 @@ def hook_main(stdin=None, cache_path=None):
         _, line = recompute(project, cache_path=cache_path)
         if line:
             sys.stdout.write(line + "\n")
-    except Exception as exc:  # never break the user's session
-        try:
-            if nav is not None and nav.is_dir():
-                with open(nav / "hook-errors.log", "a", encoding="utf-8") as f:
-                    f.write(f"{usage_read.iso(_now())} ['prompt'] {type(exc).__name__}: {exc}\n")
-        except Exception:
-            pass
+    except Exception as exc:  # never block the session; log it for /navitok:setup (1.0.4)
+        import errlog
+        errlog.record("prompt", exc, nav.parent if nav is not None else None)
     return 0
 
 

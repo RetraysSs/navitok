@@ -5,6 +5,8 @@ import re
 import unittest
 from pathlib import Path
 
+import _isolate  # noqa: E402,F401  (NAVITOK_HOME in a temp folder)
+
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN_JSON = ROOT / ".claude-plugin" / "plugin.json"
 MARKETPLACE_JSON = ROOT / ".claude-plugin" / "marketplace.json"

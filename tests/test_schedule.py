@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -11,6 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
+import _isolate  # noqa: E402,F401  (NAVITOK_HOME in a temp folder)
 import plan as planmod  # noqa: E402
 import schedule as sch  # noqa: E402
 
@@ -273,7 +275,11 @@ class Files(unittest.TestCase):
     def test_hook_never_fails(self):
         (self.nav / "plan.json").write_text("{broken", encoding="utf-8")
         self.assertEqual(self.hook({"cwd": str(self.root)}), (0, ""))
-        self.assertIn("PlanError", (self.nav / "hook-errors.log").read_text(encoding="utf-8"))
+        # 1.0.4: one log for every project, in ~/.navitok (NAVITOK_HOME in tests)
+        log = (Path(os.environ["NAVITOK_HOME"]) / "errors.log").read_text(encoding="utf-8")
+        self.assertIn("[prompt]", log)
+        self.assertIn("PlanError", log)
+        self.assertFalse((self.nav / "hook-errors.log").exists())
         self.assertEqual(self.hook(None, raw=b"\xff not json"), (0, ""))
 
     def test_cli_subprocess_utf8_stdin(self):

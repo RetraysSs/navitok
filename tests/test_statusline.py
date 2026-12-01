@@ -14,6 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "statusline.py"
 sys.path.insert(0, str(ROOT / "scripts"))
+import _isolate  # noqa: E402,F401  (NAVITOK_HOME in a temp folder)
 import statusline as sl  # noqa: E402
 import usage_read  # noqa: E402
 
@@ -35,6 +36,7 @@ def raw(p):
 
 class Base(unittest.TestCase):
     def setUp(self):
+        _isolate.reset()
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name) / "Proje ÜNSAL"
         self.nav = self.root / ".navitok"
@@ -55,7 +57,7 @@ class Base(unittest.TestCase):
 class Segment(Base):
     def test_full_line(self):
         self.schedule()
-        self.write("calibration.json", {"confidence": 40, "external": {"known": True, "weekly": {"this_week": 8.2}}})
+        self.write("calibration.json", {"confidence": 40, "learned": True, "external": {"known": True, "weekly": {"this_week": 8.2}}})
         line = sl.render(raw(payload(self.root)), now=NOW)
         self.assertEqual(line, "v0.3 ▓▓▓░░ 62% · fits · week 31% (ext 8%) · conf 40")
 

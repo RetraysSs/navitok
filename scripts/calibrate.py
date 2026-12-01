@@ -151,9 +151,12 @@ def calibrate(records, now=None):
     """Pure. Return the calibration dict (§10.1, §10.3)."""
     now = now or datetime.now(timezone.utc)
     records = [r for r in records if r.get("ts_end")]
-    ppt = external.pct_per_token(records)
+    # kind "external" records (1.0.3) are observations of usage elsewhere, not
+    # sessions: they feed the weekly ratio and the external profile only.
+    sessions = [r for r in records if r.get("kind") != "external"]
+    ppt = external.pct_per_token(sessions)
     ratio, ratio_learned = external.weekly_ratio(records)
-    rows = _weights(session_rows(records, ppt))
+    rows = _weights(session_rows(sessions, ppt))
     data = [x for x in rows if x["error"] is not None]
     clean = [x for x in data if not x["outlier"]]
     n = len(clean)
@@ -207,7 +210,9 @@ def calibrate(records, now=None):
         "schema": SCHEMA,
         "computed_at": usage_read.iso(now),
         "n": n,
-        "n_records": len(records),
+        "n_records": len(sessions),
+        "n_external": len(records) - len(sessions),
+        "n_usage": external.usage_samples(sessions),
         "learned": n >= MIN_N,
         "pct_per_token": ppt,
         "token_weights": external.TOKEN_WEIGHTS,
@@ -257,6 +262,26 @@ def _f(x, unit="%"):
     return "unknown" if x is None else f"{float(x):.1f}".rstrip("0").rstrip(".") + unit
 
 
+def counters(cal):
+    """'usage model 2/5 · task estimates 0/5' (1.0.4): the two things calibration
+    learns, each needing its own sessions. The usage model (% per token) needs
+    sessions with token data and an account reading at both ends; task
+    estimates also need finished, estimated tasks and the usage model."""
+    u = min(int(cal.get("n_usage") or 0), external.MIN_SESSIONS)
+    t = min(int(cal.get("n") or 0), MIN_N)
+    return f"usage model {u}/{external.MIN_SESSIONS} · task estimates {t}/{MIN_N}"
+
+
+def reading_note(sched):
+    """Why the session % may be old, worded for the user (1.0.4), or ''.
+    "Stale" only means older than usage_read.MAX_AGE_S: normal at session start
+    and whenever the statusline has not rendered for a while."""
+    if not sched.get("usage_stale"):
+        return ""
+    return (f" (last reading is over {usage_read.MAX_AGE_S // 60} min old: it refreshes "
+            "while the statusline runs, or give a /usage reading)")
+
+
 def status_text(project_dir="."):
     import plan as planmod
     import handoff
@@ -269,7 +294,7 @@ def status_text(project_dir="."):
     cfg = planmod.load_config(project_dir)
     threshold = sched.get("threshold") if _num(sched.get("threshold")) else planmod.threshold_for(cfg)
     used = (sched.get("session") or {}).get("used_pct")
-    stale = " (reading stale: give a /usage reading to refresh)" if sched.get("usage_stale") else ""
+    stale = reading_note(sched)
     left = None if used is None else max(0.0, threshold - used)
     lines = ["navitok status",
              f"- Session: {_f(used)} used, {_f(left)} left before the {_f(threshold)} threshold{stale}"]
@@ -278,7 +303,7 @@ def status_text(project_dir="."):
         lines.append(f"- Calibration: {n} learned sessions, confidence {cal.get('confidence')}/100, "
                      f"error spread ±{_f(cal.get('sigma_err'))}, largest step {_f(cal.get('max_step'))}")
     else:
-        lines.append(f"- Calibration: cold start ({n} of {MIN_N} sessions learned), "
+        lines.append(f"- Calibration: cold start ({counters(cal)}), "
                      f"threshold fixed at 90%, confidence {cal.get('confidence', 0)}/100")
     week = sched.get("week") or {}
     ext = cal.get("external") or {}
@@ -305,6 +330,10 @@ def status_text(project_dir="."):
         nxt = f", next task {task['id']} {task.get('title', '')}" if task else ""
         lines.append(f"- Next release: {rel['id']} {rel.get('title', '')}, "
                      f"{_f(rng[0], '')}–{_f(rng[1])} left, {verdict}{nxt}")
+    import errlog
+    warn = errlog.warning()
+    if warn:
+        lines.append(f"- {warn} (hooks never block; the log is ~/.navitok/{errlog.LOG_NAME})")
     return "\n".join(lines)
 
 
@@ -319,8 +348,9 @@ def hook_main(stdin=None):
         project = payload.get("cwd") or os.getcwd()
         if (_nav(project) / "history.jsonl").is_file():
             update(project)
-    except Exception:
-        pass
+    except Exception as exc:  # never block the session; log it for /navitok:setup (1.0.4)
+        import errlog
+        errlog.record("calibrate", exc, locals().get("project"))
     return 0
 
 

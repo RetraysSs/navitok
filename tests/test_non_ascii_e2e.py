@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 RUN_SH = ROOT / "hooks" / "run.sh"
 STATUSLINE = ROOT / "scripts" / "statusline.py"
 sys.path.insert(0, str(ROOT / "scripts"))
+import _isolate  # noqa: E402,F401  (NAVITOK_HOME in a temp folder)
 import posix_shell  # noqa: E402
 
 SH = posix_shell.find_shell() if os.name == "nt" else shutil.which("sh")

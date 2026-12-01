@@ -9,6 +9,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import _isolate  # noqa: E402,F401  (NAVITOK_HOME in a temp folder)
+
 ROOT = Path(__file__).resolve().parent.parent
 RUN_SH = ROOT / "hooks" / "run.sh"
 

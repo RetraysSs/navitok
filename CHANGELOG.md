@@ -3,6 +3,31 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.0.4] - 2026-12-01
+
+Visibility: you can now see whether navitok is recording, what calibration still needs, and when a hook failed.
+
+### Added
+
+- **One hook error log.** Hooks still never block a session, but a failure now goes to `~/.navitok/errors.log` (one log for all projects, with the project path) instead of each project's `.navitok/hook-errors.log`, where nobody saw it. All five hook entry points log to it, including the calibration refresh, the handoff summary and output trimming, which used to swallow errors silently. `/navitok:status` and the statusline show `⚠ N hook errors: /navitok:setup check` while there are unseen entries.
+- **Recording health in `/navitok:setup`.** A new doctor row: when the last session was recorded, sessions with and without token data, the statusline snapshot's age, new hook errors (the newest three, then marked seen), and a note when the home path has non-ASCII characters.
+- **Two calibration counters.** The cold-start label shows what is still missing: `usage model 2/5 · task estimates 0/5` in `/navitok:status` (the statusline and panel use the short `usage 2/5 · tasks 0/5`). `calibration.json` gains `n_usage` and `n_external`.
+- README: restart Claude Code (or `/reload-plugins`) after installing, and a Troubleshooting section ("always cold start", hook error warning, old reading).
+
+### Changed
+
+- "Reading stale" is reworded: `last reading is over 10 min old: it refreshes while the statusline runs, or give a /usage reading`. It is normal at session start.
+- `kind: "external"` observations (1.0.3) are no longer counted as sessions: `n_records` excludes them and they no longer appear in `calibration.json`'s `sessions`. They still feed the weekly ratio and the external-usage profile.
+- The statusline shows `conf N` only once calibration has learned; before that it shows the counters (it showed `conf 0` as soon as `calibration.json` existed).
+- `doctor.py check` writes one file, `~/.navitok/errors.seen`, and only when the error log has lines.
+
+### Tests
+
+- The suite runs with `NAVITOK_HOME` in a temporary folder (`tests/_isolate.py`), so it never reads or writes the real `~/.navitok/errors.log`.
+- The dogfood-ledger test checks the median external share per session instead of the maximum: the v1.0.3 record has a real ~14% external share. That test was already failing on 1.0.3's last commit.
+
+11 new tests.
+
 ## [1.0.3] - 2026-12-01
 
 A patch for current users: calibration could stay at "cold start (0 of 5)" forever, because most sessions never produced a usable usage measurement. Diagnosed on a real Windows project (records read only, nothing copied).

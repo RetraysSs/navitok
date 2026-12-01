@@ -12,6 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
+import _isolate  # noqa: E402,F401  (NAVITOK_HOME in a temp folder)
 import handoff  # noqa: E402
 
 NOW = datetime(2026, 1, 5, 12, 0, tzinfo=timezone.utc)

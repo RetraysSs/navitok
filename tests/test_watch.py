@@ -16,6 +16,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "watch.py"
 sys.path.insert(0, str(ROOT / "scripts"))
+import _isolate  # noqa: E402,F401  (NAVITOK_HOME in a temp folder)
 import watch  # noqa: E402
 
 NOW = datetime(2026, 1, 5, 12, 0, tzinfo=timezone.utc)
@@ -128,7 +129,7 @@ class Frame(Base):
         text = "\n".join(self.frame())
         self.assertIn("?% used · stop at 90.0%", text)
         self.assertIn("external unknown", text)
-        self.assertIn("cold start (0 of 5 sessions)", text)
+        self.assertIn("cold start (usage 0/5 · tasks 0/5)", text)
         self.assertIn("usage: none", text)
         self.assertIn("No plan yet", text)
         (self.nav / "plan.json").write_text("{broken", encoding="utf-8")
