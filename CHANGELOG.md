@@ -25,8 +25,9 @@ Visibility: you can now see whether navitok is recording, what calibration still
 
 - The suite runs with `NAVITOK_HOME` in a temporary folder (`tests/_isolate.py`), so it never reads or writes the real `~/.navitok/errors.log`.
 - The dogfood-ledger test checks the median external share per session instead of the maximum: the v1.0.3 record has a real ~14% external share. That test was already failing on 1.0.3's last commit.
+- `tests/test_isolation.py` fails if a test module does not import `_isolate`. CI runs the same suite and then checks that the runner's real `~/.navitok` has no `errors.*` file.
 
-11 new tests.
+13 new tests.
 
 ## [1.0.3] - 2026-12-01
 

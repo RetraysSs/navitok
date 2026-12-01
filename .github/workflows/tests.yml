@@ -26,3 +26,15 @@ jobs:
       # watch.py in a pseudo-terminal and quits it; Windows skips it.
       - name: Run tests
         run: python -m unittest discover -s tests -v
+      # Same isolation as a local run: every test module imports
+      # tests/_isolate.py (NAVITOK_HOME in a temp folder), and
+      # tests/test_isolation.py fails if one does not. This step checks the
+      # result: the run left no hook error log in the runner's real home.
+      - name: Real ~/.navitok untouched
+        shell: python
+        run: |
+          import pathlib, sys
+          home = pathlib.Path.home() / ".navitok"
+          left = [p.name for p in (home.glob("errors.*") if home.is_dir() else [])]
+          print("left behind:", left or "nothing")
+          sys.exit(1 if left else 0)
