@@ -540,6 +540,7 @@ If a sprint spans more than one session, record each session separately.
 | Version | Topic | Size |
 |---|---|---|
 | 1.0.2 | **Patch for current users** (see below): statusline survives plugin updates, statusline wrapper uses the Git Bash lookup, the remaining 1.0.0 limitations, and CI. Comes first, so CI is in place before the v1.1 calibration changes | S–M |
+| 1.0.5 | **Overhead feedback** (see below): measure what navitok's own commands and fit checks cost, slim them, and align the "stale" wording | S |
 | v1.1 | **Learning across projects** (see below): four one-session sprints, v1.1.0–v1.1.3 | 4 × S/M |
 | v1.2 | HTML dashboard: local page with release timeline, estimate-vs-actual chart, learning curve and external-usage trend (reads the same local files, zero tokens) | M |
 | v1.3 | **Model & agent optimization** (see below): v1.3.0–v1.3.3 | 4 × S/M |
@@ -556,6 +557,14 @@ If a sprint spans more than one session, record each session separately.
 - [ ] **Remaining 1.0.0 limitations.** (a) Without a statusline, a manual `/usage` reading is overwritten by the stale usage cache at the next prompt: persist it with a timestamp and prefer it while it is fresher. (b) When `/navitok:plan` creates `.navitok/` mid-session, that first session is recorded with 0 local tokens: take the start snapshot from the transcript's first message.
 - [ ] **CI.** GitHub Actions runs `python -m unittest discover -s tests -v` on Windows, Linux and macOS (Python 3.10 and the latest 3.x) on every push and PR. On Linux and macOS a curses smoke test starts `watch.py` in a pseudo-terminal and quits it. No new dependencies in the plugin.
 - [ ] **README screenshots/GIF and a plugin icon** (512–2048 px square PNG). Low priority: the first thing split off if the sprint does not fit.
+
+### 1.0.5 — Overhead feedback `S`
+
+**Goal:** navitok's own overhead never costs more than it saves on small jobs. One session under §5.
+
+- [ ] **Measure first.** What `/navitok:plan`, `status`, `checkpoint` and the per-task fit check cost. Then slim `SKILL.md`, skip the fit check when far from the limit, and add a break-even note.
+- [ ] **SessionStart reminder.** The handoff line carries a short reminder (task statuses, fit check) for sessions where the navitok skill is never loaded.
+- [ ] **Align the "stale" wording.** 1.0.4 reworded `calibrate.reading_note` only. The panel's "(stale)", the ROADMAP schedule line "(Usage reading is stale.)" and `handoff.py fit`'s line still say "stale". Use the 1.0.4 wording in all three, and update the `SKILL.md` rule that matches on the fit line in the same change.
 
 ### v1.1 — Learning across projects
 

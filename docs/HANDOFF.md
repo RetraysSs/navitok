@@ -11,9 +11,13 @@
 - **Pre-existing failure fixed:** `test_dogfood_ledger_calibrates` failed on the committed 1.0.3 HEAD (v1.0.3's dogfood record computes ~14% external). It now checks the median, not the max. Please confirm that's acceptable.
 - **Lesson again:** a Python heredoc edit failed to match; the Edit tool worked. sed was fine for single-line test changes.
 
+- **Review (answered by the maintainer):** (1) short labels accepted; (2) median test accepted, the 5% assumption was wrong, not the code; (3) isolation: `tests/test_isolation.py` fails if a test module does not import `_isolate`, and CI checks afterwards that the runner's real `~/.navitok` has no `errors.*`; (4) "stale" stays where the skill matches on it for now. The wording is aligned in 1.0.5 (ROADMAP §8 item), with the `SKILL.md` match changed in the same commit.
+- **Dogfood:** record written, but the session % is unknown. The 5-hour window reset at 19:50, after the sprint ended (19:37) and before the end reading, so `account_session_pct_end` is null. Weekly 40→41.
+- **Released:** `main` pushed, tag `v1.0.4`. The CI result is in the maintainer's chat.
+
 ## Next: 1.0.5 (overhead feedback), not planned yet
 
-See "After B" below. Also open: push `main` with 1.0.2–1.0.4 and tags (needs approval), then watch the first CI run.
+See ROADMAP §8 "1.0.5". Lesson for the protocol: take the end reading right after the last commit, before the 5-hour window can reset.
 
 ## Previous sprint: 1.0.3 = Sprint A (recording and calibration fixes), done
 
