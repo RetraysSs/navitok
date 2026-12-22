@@ -1,6 +1,14 @@
 # Handoff
 
-## Last sprint: 1.0.5b (act on the measurements), done; version 1.0.5 (a + b)
+## Last work: task credit fix (field report), done; unreleased, not pushed
+
+- **Report:** the statusline showed `usage 4/5 · tasks 0/5` in a real project "after 11 records". That reading was right for 8 records. With 11 the counters are 7 and 5, so calibration is learned and the statusline shows `conf 0` instead (error spread 12.4 is above 10). `tasks` stays 0 until the usage model has 5 sessions, because task actuals need `pct_per_token`.
+- **Fix (`hook_session.py`):** `observe_tasks` runs at every `Stop` and at `SessionEnd` and keeps `tasks_done`, `plan_seen` and `seen_ts` in the session state. The orphan flush records `tasks_done`. `attribute_tasks` handles parallel sessions. `continued_state` keeps a flushed session's state for 7 days, because `SessionStart` cannot tell a dead session from an open one.
+- **Status:** `calibrate.skipped_lines`, from `external.usage_skip` and `calibrate.task_skip`.
+- **Limits:** tasks finished after the last `Stop` of a killed session are still not recorded (their tokens are not either, so the record stays consistent). Old records are not repaired. State files written by 1.0.5 have no task list, so a session that is open during the update and flushed before its next `Stop` still loses its tasks.
+- **Next:** version bump and release (needs approval), then the items under "Next" below.
+
+## Previous sprint: 1.0.5b (act on the measurements), done; version 1.0.5 (a + b)
 
 - **Commits:** `396ffdf fix(statusline): a window reset needs the old reset time to have passed`, `b18b6f9 feat: fit check in the prompt hook, slim SKILL.md, status reminder (v1.0.5)`. Tests 345 pass, 1 skipped (pty on Windows); 7 new. Version 1.0.5 in `plugin.json` and `marketplace.json`. CHANGELOG `[1.0.5]` covers a + b. Release notes in `docs/releases/v1.0.5.md`. **Not pushed, not tagged** (needs approval).
 - **Prev-window fix (t0):** by design the file is written only by `statusline.save_snapshot`, when `window_changed` is true, never on a session change. The maintainer's file (captured 21:16:51 UTC in the current window, 1.0.5a session id) was a false positive. The likely path: a second session's payload with a 1-point lower % (24 → 23) and no `resets_at`; a `resets_at` differing by more than 300 s would also trigger it. **The file itself was gone when I looked** (nothing in the code deletes it, and no copy exists under the home folder), so the exact payload is not confirmed. The rule now: with a known old `resets_at`, a change needs `now ≥ old reset − 300 s` and a new `resets_at` that is later (> +300 s) or missing; a % drop counts only without an old reset time. Four 1.0.5a tests had modelled an impossible "reset" 2 min into a window with 10 min left; their old reset time moved to `NOW + 60`. Not changed: `hook_session._same_window` (segment splitting) still compares `resets_at` with `abs()`. A stale payload from an older window could split a segment; not seen yet.
