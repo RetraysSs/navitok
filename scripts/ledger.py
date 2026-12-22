@@ -13,6 +13,9 @@ Schema 2 adds three optional fields to the §10.5 draft:
   kind                   "external" (1.0.3) for an observation, not a session:
                          no local tokens or tasks, while the account % rose
                          by external_pct. Absent on session records.
+  uncredited_tasks       ids of plan tasks finished while another session was
+                         also open, when it is unclear which one finished them.
+                         Absent when there are none.
 Unknown numbers are null, never guessed.
 """
 
@@ -106,6 +109,9 @@ def validate(record):
             if est is not None and not (isinstance(est, list) and len(est) == 2
                                         and all(_is_num(x) for x in est) and est[0] <= est[1]):
                 errors.append(f"tasks[{i}].est_pct must be [low, high] or null")
+    if not (isinstance(record.get("uncredited_tasks", []), list)
+            and all(isinstance(i, str) for i in record.get("uncredited_tasks", []))):
+        errors.append("uncredited_tasks must be a list of task ids")
     parts = record.get("parts")
     if parts is not None:
         if not isinstance(parts, list):

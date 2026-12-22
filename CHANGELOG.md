@@ -3,6 +3,22 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- **Tasks finished in a session without a `SessionEnd` were lost.** When the next session started, the leftover session was recorded without its tasks, so it never counted for task estimates. Every `Stop` now keeps the tasks the session has finished so far, and the late record uses that list. Changes to `plan.json` after the session's last response are never credited to it. Records written before this fix are not changed.
+- **A session still open in another window was counted twice.** Any new session flushes the others. The open one's next response then started again from zero: its whole transcript was counted a second time, and it got every finished task in the plan. It now continues from the flushed point.
+- **Parallel sessions both got the same finished task.** A task another session already has is skipped. While another session is active, the tool calls in the local transcripts that touch `plan.json` decide who finished the task. If that is not clear, nobody gets it and its id is kept in the record's new optional field `uncredited_tasks`.
+
+### Added
+
+- `/navitok:status` says why session records are not used, for the usage model and for task estimates, with a count per reason (e.g. `4× no account % at the session start`). It also reports unreadable lines in `history.jsonl`. Nothing is shown when every record is used. The counts are in `calibration.json` under `skipped`.
+
+### Tests
+
+- 18 new tests in `tests/test_task_credit.py`: flushed, resumed, reopened and parallel sessions, and the skip reasons.
+
 ## [1.0.5] - 2026-12-01
 
 Overhead feedback: navitok's own cost per working session goes down. 1.0.5a measured it; 1.0.5b acts on the measurements.

@@ -29,6 +29,7 @@ import json
 import math
 import os
 import sys
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -119,6 +120,29 @@ def session_rows(records, ppt):
     return rows
 
 
+def task_skip(row, ppt):
+    """Why a session row does not count for task estimates, or None if it does."""
+    r = row["record"]
+    if row["error"] is not None:
+        return ", ".join(row["outlier"]) or None
+    if not r.get("tasks"):
+        if r.get("uncredited_tasks"):
+            return "finished tasks not credited (another session was open)"
+        if r.get("ended_cleanly") is False:
+            return "no finished task recorded (the session was closed without SessionEnd)"
+        return "no finished task recorded"
+    if not row["tasks"]:
+        return "finished tasks have no estimate"
+    if external.weighted_tokens(r) is None:
+        return "no local tokens"
+    return f"waiting for the usage model (needs {external.MIN_SESSIONS} usable sessions)"
+
+
+def _count(reasons):
+    """{reason: how many}, most frequent first, without None."""
+    return dict(Counter(x for x in reasons if x).most_common())
+
+
 def _weights(rows):
     """Recency x model/plan change x outlier weight, newest record first."""
     ordered = sorted(rows, key=lambda x: x["ts_end"] or "", reverse=True)
@@ -147,8 +171,9 @@ def confidence_from(n, sigma_err):
     return round(min(100, n * 5) * (1 - min(1.0, sigma_err / 10.0)))
 
 
-def calibrate(records, now=None):
-    """Pure. Return the calibration dict (§10.1, §10.3)."""
+def calibrate(records, now=None, unreadable=0):
+    """Pure. Return the calibration dict (§10.1, §10.3). `unreadable` is the
+    number of history lines that could not be read, kept for the status text."""
     now = now or datetime.now(timezone.utc)
     records = [r for r in records if r.get("ts_end")]
     # kind "external" records (1.0.3) are observations of usage elsewhere, not
@@ -213,6 +238,9 @@ def calibrate(records, now=None):
         "n_records": len(sessions),
         "n_external": len(records) - len(sessions),
         "n_usage": external.usage_samples(sessions),
+        "skipped": {"usage": _count(external.usage_skip(r) for r in sessions),
+                    "tasks": _count(task_skip(x, ppt) for x in rows),
+                    "unreadable": unreadable},
         "learned": n >= MIN_N,
         "pct_per_token": ppt,
         "token_weights": external.TOKEN_WEIGHTS,
@@ -249,7 +277,8 @@ def load(project_dir="."):
 
 def update(project_dir=".", now=None):
     nav = _nav(project_dir)
-    cal = calibrate(ledger.read_all(nav / "history.jsonl"), now)
+    records, problems = ledger.read_all(nav / "history.jsonl", with_errors=True)
+    cal = calibrate(records, now, unreadable=len(problems))
     tmp = nav / (CALIBRATION_FILE + ".tmp")
     tmp.write_text(json.dumps(cal, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     os.replace(tmp, nav / CALIBRATION_FILE)
@@ -270,6 +299,22 @@ def counters(cal):
     u = min(int(cal.get("n_usage") or 0), external.MIN_SESSIONS)
     t = min(int(cal.get("n") or 0), MIN_N)
     return f"usage model {u}/{external.MIN_SESSIONS} · task estimates {t}/{MIN_N}"
+
+
+def skipped_lines(cal):
+    """Status lines that say why session records are not used, or []."""
+    skipped = cal.get("skipped") if isinstance(cal.get("skipped"), dict) else {}
+    lines = []
+    for key, label in (("usage", "the usage model"), ("tasks", "task estimates")):
+        reasons = skipped.get(key) or {}
+        if reasons:
+            why = ", ".join(f"{n}× {reason}" for reason, n in reasons.items())
+            lines.append(f"- Not used for {label}: {sum(reasons.values())} of "
+                         f"{cal.get('n_records', 0)} sessions ({why})")
+    bad = skipped.get("unreadable")
+    if bad:
+        lines.append(f"- {bad} unreadable line{'' if bad == 1 else 's'} in history.jsonl skipped")
+    return lines
 
 
 def reading_note(sched):
@@ -305,6 +350,7 @@ def status_text(project_dir="."):
     else:
         lines.append(f"- Calibration: cold start ({counters(cal)}), "
                      f"threshold fixed at 90%, confidence {cal.get('confidence', 0)}/100")
+    lines.extend(skipped_lines(cal))
     week = sched.get("week") or {}
     ext = cal.get("external") or {}
     if ext.get("known") and ext.get("weekly"):

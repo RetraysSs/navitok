@@ -123,15 +123,28 @@ def usage_samples(records):
     return len(usage_ratios(records))
 
 
+def usage_skip(record):
+    """Why the usage model cannot learn from this record, or None if it can."""
+    if record.get("outlier") is True:
+        return "flagged as an outlier"
+    d, w = usage_pair(record)
+    if d is not None and w is not None:
+        return None
+    if d is not None:
+        return "no local tokens"
+    missing = [k for k in ("start", "end") if not _num(record.get(f"account_session_pct_{k}"))]
+    if missing:
+        return f"no account % at the session {' and '.join(missing)}"
+    return "account % fell during the session (window reset not captured)"
+
+
 def usage_ratios(records):
     """% per weighted token of every usable session record."""
     ratios = []
     for r in records:
-        if r.get("outlier") is True:
+        if usage_skip(r) is not None:
             continue
         d, w = usage_pair(r)
-        if d is None or w is None:
-            continue
         if _num(r.get("external_pct")):
             d = max(0.0, d - r["external_pct"])
         ratios.append(d / w)

@@ -211,6 +211,7 @@ Only field names and token counts were inspected. Transcripts hold prompt text, 
   - It is **local only**, so it excludes claude.ai and other machines.
   - Converting tokens to session % needs calibration (ROADMAP §10.3).
 - Old transcripts are deleted after `cleanupPeriodDays` (default 30).
+- **Tool calls:** `message.content[]` items with `type: "tool_use"` have `name` and `input`. `hook_session.plan_calls` reads the inputs that mention `plan.json`, only to tell which of two parallel sessions finished a task. Nothing from them is stored. In a real project most status changes were Bash scripts, and several did not contain the task id (built in a loop), so "touched `plan.json`" is checked before the id. Fallback when the format changes: the task goes to nobody (`uncredited_tasks`). The file's modification time shows whether a session was active.
 
 ## Superpowers (checked 2026-11-26, Superpowers 7.0.2) — works with, read-only
 
