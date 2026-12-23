@@ -615,12 +615,13 @@ If a sprint spans more than one session, record each session separately.
 - FAQ numbers, to quote exactly: 98% was the peak over 24 hours on one small day, because Claude Code counts everything done while a skill is active. 12% is the share of **that day's plan run** that touched navitok's own scripts or files. Over all days, 8.7% was attributed to navitok, and 9.6% was in requests that only touch navitok
 
 **Sprint 3b — Overlapping sessions and relative error `S`** (decided by the maintainer on 2026-12-23)
-- [ ] `pct_per_token` counts the tokens of **all** Claude Code sessions on this machine in the same time span, not only the recorded session's. Messages copied between transcripts count once
-- [ ] External usage is what is left after all local sessions, so a parallel session is no longer reported as usage outside Claude Code
-- [ ] Confidence uses the **relative** error. Small sessions weigh less, because a ±1 point reading is a large relative error for them
-- [ ] Tests: overlapping, partly overlapping and separate sessions; one long session no longer dominates; small sessions weigh less; the Sprint 1 dogfood record (`release` "v1.0.6") as the real overlap case
-- To settle first: (1) the threshold formula (`100 − 1.5 × max_step − 2 × σ`) also uses the error in points and needs a matching change; (2) reading all transcripts must not slow the `Stop` hook, so sum them at `SessionEnd` or at the next start, limited to files changed since the session began; (3) store sums only, never other projects' names; (4) old records: recompute while their transcripts still exist, or leave them out
-- Expect: the spread of % per token fell from 121% to 40% on the measured data, but confidence only rose from 0 to 10 with the old formula
+- [X] `pct_per_token` counts the tokens of **all** Claude Code sessions on this machine in the same time span, not only the recorded session's. Messages copied between transcripts count once
+- [X] External usage is what is left after all local sessions, so a parallel session is no longer reported as usage outside Claude Code
+- [X] Confidence uses the **relative** error. Small sessions weigh less, because a ±1 point reading is a large relative error for them
+- [X] Tests: overlapping, partly overlapping and separate sessions; one long session no longer dominates; small sessions weigh less; the Sprint 1 dogfood record (`release` "v1.0.6") as the real overlap case
+- Settled: (1) the threshold is `100 − max_step × (1.5 + 2 × σ_rel)`, because the session % is measured while you work and only the step still running at the threshold can overrun; (2) the sums are read at the next `SessionStart` (time budget, newest first, binary search in each transcript), never in `Stop` or `SessionEnd`; (3) `.navitok/machine_tokens.json` holds time spans and token sums only; (4) old records are recomputed while their transcripts exist, else left out of the usage model with a reason in `/navitok:status`
+- Other local sessions are not external, but they use the same weekly limit, so the weekly reserve covers both
+- Result on the measured project: error spread 25% → 18%, confidence 29 (0 with the old formula). Details in `docs/data-sources.md`
 
 **Sprint 4a — Handoff per branch `S`**
 - [ ] One handoff per git branch/worktree (e.g. `.navitok/handoff/<branch>.md`)
@@ -731,16 +732,20 @@ commit, HANDOFF, stop.
 ```
 n          = number of learned sessions (outliers excluded)
 max_step   = largest single-step cost observed (session %, last N sessions)
-sigma_err  = standard deviation of |estimate − actual| on LOCAL usage (session %)
+rel_err    = (actual − estimate) / estimate, per session, on LOCAL usage
+sigma_rel  = weighted standard deviation of rel_err; weight includes
+             estimate² / (estimate² + 4²), so small sessions count less
 
 if n < 5:
     threshold = 90
 else:
-    threshold = 100 − 1.5 × max_step − 2 × sigma_err
+    threshold = 100 − max_step × (1.5 + 2 × sigma_rel)
     threshold = min(98, max(90, threshold))
 ```
 
-Confidence (0–100): `min(100, n × 5) × (1 − min(1, sigma_err / 10))`
+Confidence (0–100): `min(100, n × 5) × (1 − min(1, sigma_rel))`
+
+Until 1.0.7 the error was in points (`100 − 1.5 × max_step − 2 × sigma_err`, confidence `1 − sigma_err / 10`), so one long session outweighed all others.
 
 ### 10.2 Fit check (before every task; run by the `UserPromptSubmit` hook since 1.0.5b)
 
@@ -754,13 +759,14 @@ buffer    = max(2, max_step)            # in session %
 
 ```
 account_delta  = account_pct_end − account_pct_start      # includes web, other machines
-local_delta    = local usage converted to % (from transcripts, calibrated pct-per-token)
+local_delta    = usage of ALL local Claude Code sessions in the same time span, in %
+                 (from transcripts, calibrated pct-per-token)
 external_delta = max(0, account_delta − local_delta)
 ```
 
 - `external_delta` is stored per session and never counted as estimation error.
 - Weekly profile: rolling mean and P80 of external usage per weekday.
-- Weekly packing reserves the P80 external usage before placing releases.
+- Weekly packing reserves the P80 of external usage plus other local sessions before placing releases: both use the same weekly limit.
 - Until `pct-per-token` is calibrated (first ~5 sessions), external usage is reported as "unknown", not zero.
 
 ### 10.4 Replan triggers (Tier 2)

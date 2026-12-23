@@ -4,11 +4,15 @@ Usage outside Claude Code on this machine (claude.ai, other machines) shows up
 in the account-wide % but not in local transcripts. Per session:
 
     account_delta  = account_session_pct_end - account_session_pct_start
-    local_delta    = weighted local tokens x pct_per_token
+    local_delta    = weighted tokens of all local sessions x pct_per_token
     external_delta = max(0, account_delta - local_delta)
 
+"All local sessions" are every Claude Code session on this machine in the same
+time span (overlap.py), so a parallel session is not external. Records without
+that count use the session's own tokens.
+
 External usage is never counted as estimation error (calibrate.py uses
-local_delta only). Deterministic, stdlib only, never calls the model.
+the session's own tokens only). Deterministic, stdlib only, never calls the model.
 
 Assumptions (marked unstable in docs/data-sources.md):
 - Token types are weighted by TOKEN_WEIGHTS before converting to %. The
@@ -92,21 +96,50 @@ def account_delta(record, key="session"):
     return None
 
 
+def measured(record):
+    """What the record's account % was measured over: its `parts` when every
+    part has a reading and tokens (1.0.3: a late baseline or a mid-session
+    reset), else [record]."""
+    parts = record.get("parts")
+    if (isinstance(parts, list) and parts and _parts_delta(parts, "session") is not None
+            and all(isinstance(p.get("local_tokens"), dict) for p in parts)
+            and any(weighted_tokens(p) for p in parts)):
+        return parts
+    return [record]
+
+
+def _all_sessions(piece):
+    """Weighted tokens of all local sessions in the span of a record or part
+    (overlap.py), None when they are unknown."""
+    machine = piece.get("machine_tokens")
+    if not isinstance(machine, dict):
+        return None
+    return max(weighted_tokens(piece) or 0.0, weighted_tokens({"local_tokens": machine}) or 0.0)
+
+
 def usage_pair(record):
     """(account session % delta, weighted tokens) measured over the same span,
-    or (None, None). Parts carry their own tokens (1.0.3: a late baseline or a
-    mid-session reset), so they are used whenever every part has both."""
-    parts = record.get("parts")
-    if isinstance(parts, list) and parts:
-        d = _parts_delta(parts, "session")
-        ws = [(weighted_tokens(p) or 0.0) if isinstance(p, dict) and isinstance(p.get("local_tokens"), dict)
-              else None for p in parts]
-        if d is not None and all(w is not None for w in ws) and sum(ws) > 0:
-            return d, sum(ws)
-    s, e = "account_session_pct_start", "account_session_pct_end"
-    if _num(record.get(s)) and _num(record.get(e)) and record[e] >= record[s]:
-        return float(record[e] - record[s]), weighted_tokens(record)
-    return None, None
+    or (None, None). The tokens are those of all local sessions when they were
+    counted (`machine_tokens`, overlap.py), else the session's own. They are
+    None when counting them failed, unless the record states external_pct."""
+    pieces = measured(record)
+    if pieces is record.get("parts"):
+        d = _parts_delta(pieces, "session")
+    else:
+        s, e = "account_session_pct_start", "account_session_pct_end"
+        if not (_num(record.get(s)) and _num(record.get(e)) and record[e] >= record[s]):
+            return None, None
+        d = float(record[e] - record[s])
+    total = 0.0
+    for p in pieces:
+        own = weighted_tokens(p)
+        if "machine_tokens" in p and own is not None:
+            every = _all_sessions(p)
+            if every is None and not _num(record.get("external_pct")):
+                return d, None
+            own = own if every is None else every
+        total += own or 0.0
+    return d, total or None
 
 
 def pct_per_token(records):
@@ -130,6 +163,8 @@ def usage_skip(record):
     d, w = usage_pair(record)
     if d is not None and w is not None:
         return None
+    if d is not None and weighted_tokens(record) is not None:
+        return "parallel sessions unknown: transcripts are gone or not read yet"
     if d is not None:
         return "no local tokens"
     missing = [k for k in ("start", "end") if not _num(record.get(f"account_session_pct_{k}"))]
@@ -163,14 +198,30 @@ def local_pct(record, ppt):
 
 
 def session_external(record, ppt):
-    """(external session %, explained) for one record. `explained` is True when
-    the record states external_pct itself. (None, False) when unknown."""
+    """(external session %, explained) for one record: the account % that no
+    local session explains. `explained` is True when the record states
+    external_pct itself. (None, False) when unknown."""
     if _num(record.get("external_pct")):
-        return float(record["external_pct"]), True
+        ext = float(record["external_pct"])
+        if record.get("kind") == "external" and ppt is not None:
+            # An observation: other local sessions may explain the rise (3b).
+            ext = max(0.0, ext - (_all_sessions(record) or 0.0) * ppt)
+        return ext, True
+    if ppt is not None and any("machine_tokens" in p for p in measured(record)):
+        d, w = usage_pair(record)
+        return (None, False) if d is None or w is None else (max(0.0, d - w * ppt), False)
     d, loc = account_delta(record), local_pct(record, ppt)
     if d is None or loc is None or ppt is None:
         return None, False
     return max(0.0, d - loc), False
+
+
+def other_local_pct(record, ppt):
+    """Session % of the other Claude Code sessions on this machine during this one."""
+    if ppt is None:
+        return 0.0
+    return ppt * sum((_all_sessions(p) or 0.0) - (weighted_tokens(p) or 0.0)
+                     for p in measured(record) if _all_sessions(p) is not None)
 
 
 def weekly_ratio(records, default=WEEKLY_PER_SESSION):
@@ -196,15 +247,31 @@ def _week_key(dt):
     return f"{y}-W{w:02d}"
 
 
+def weekly_gaps(records):
+    """[(previous record, record, weekly % rise)]: times between two consecutive
+    records of one week in which the account's weekly % rose."""
+    recs = sorted((r for r in records if _ts(r, "ts_end")), key=lambda r: r["ts_end"])
+    out = []
+    for prev, r in zip(recs, recs[1:]):
+        a, b = prev.get("account_weekly_pct_end"), r.get("account_weekly_pct_start")
+        start = _ts(r, "ts_start") or _ts(r, "ts_end")
+        if _num(a) and _num(b) and b > a and _week_key(_ts(prev, "ts_end")) == _week_key(start):
+            out.append((prev, r, b - a))
+    return out
+
+
 def profile(records, now=None, ratio=None):
     """External-usage profile (§10.3).
 
     per_weekday: mean / P80 of in-session external session % by weekday of the
       session start (UTC).
     weekly: per ISO week, external weekly % = in-session external x ratio, plus
-      the weekly % that rose *between* consecutive records in the same week
-      (usage no local session explains). mean / P80 over weeks, this week's
-      total so far, and reserve_pct = max(0, P80 - this week so far).
+      the weekly % that rose *between* consecutive records in the same week,
+      minus what other local sessions used meanwhile. mean / P80 over weeks and
+      this week's total so far. other_local: this week's use by other Claude
+      Code sessions on this machine, which is not external.
+    reserve_pct = max(0, P80 - this week so far) of external plus other local
+      use, because both take from the same weekly limit.
     known is False (and the numbers None) until pct_per_token is calibrated.
     """
     now = now or datetime.now(timezone.utc)
@@ -217,19 +284,19 @@ def profile(records, now=None, ratio=None):
     if ppt is None:
         return out
     by_day = defaultdict(list)
-    by_week = defaultdict(float)
-    prev = None
+    by_week, other = defaultdict(float), defaultdict(float)
     for r in recs:
         ext, _ = session_external(r, ppt)
         start = _ts(r, "ts_start") or _ts(r, "ts_end")
         if ext is not None:
             by_day[WEEKDAYS[start.weekday()]].append(ext)
             by_week[_week_key(start)] += ext * ratio
-        if prev is not None:
-            a, b = prev.get("account_weekly_pct_end"), r.get("account_weekly_pct_start")
-            if _num(a) and _num(b) and b >= a and _week_key(_ts(prev, "ts_end")) == _week_key(start):
-                by_week[_week_key(start)] += b - a
-        prev = r
+        other[_week_key(start)] += other_local_pct(r, ppt) * ratio
+    for prev, r, rise in weekly_gaps(recs):
+        week = _week_key(_ts(prev, "ts_end"))
+        local = (weighted_tokens({"local_tokens": r.get("gap_machine_tokens")}) or 0.0) * ppt * ratio
+        by_week[week] += max(0.0, rise - local)
+        other[week] += min(rise, local)
     out["per_weekday"] = {d: {"n": len(v), "mean": round(sum(v) / len(v), 2),
                               "p80": round(quantile(v, 0.8), 2)}
                           for d, v in ((d, by_day[d]) for d in WEEKDAYS) if v}
@@ -237,9 +304,11 @@ def profile(records, now=None, ratio=None):
     this_week = by_week.get(_week_key(now), 0.0)
     if weeks:
         p80 = quantile(weeks, 0.8)
+        both = {w: by_week[w] + other[w] for w in set(by_week) | set(other)}
         out["weekly"] = {"n_weeks": len(weeks), "mean": round(sum(weeks) / len(weeks), 2),
-                         "p80": round(p80, 2), "this_week": round(this_week, 2)}
-        out["reserve_pct"] = round(max(0.0, p80 - this_week), 2)
+                         "p80": round(p80, 2), "this_week": round(this_week, 2),
+                         "other_local": round(other.get(_week_key(now), 0.0), 2)}
+        out["reserve_pct"] = round(max(0.0, quantile(both.values(), 0.8) - both.get(_week_key(now), 0.0)), 2)
     return out
 
 
@@ -253,7 +322,11 @@ def main(argv=None):
     rp = sub.add_parser("report")
     rp.add_argument("--history", default=None, help="history.jsonl (default .navitok/history.jsonl)")
     args = ap.parse_args(argv)
-    print(json.dumps(profile(ledger.read_all(args.history)), indent=2))
+    records = ledger.read_all(args.history)
+    if args.history is None:  # this project: count parallel sessions as calibration does
+        import overlap
+        records = overlap.fill(ledger.default_path().parent, records, budget_s=60.0) if records else records
+    print(json.dumps(profile(records), indent=2))
     return 0
 
 

@@ -192,9 +192,9 @@ Until 1.0.7 a hook trimmed the output of every Bash command. In real use, 85% of
 
 ## FAQ
 
-**Does navitok send my data anywhere?** No. Its scripts read and write local files only (`.navitok/` in your project) and make no network calls. The hooks and the statusline cost zero tokens.
+**Does navitok send my data anywhere?** No. Its scripts work on local files only and make no network calls. They write to `.navitok/` in your project and `~/.navitok/`. They also read token counts from Claude Code's local transcripts, including those of your other projects, because parallel sessions use the same limit. Only time spans and token sums are kept, never names or text. The hooks and the statusline cost zero tokens.
 
-**Does it see what I do on claude.ai or another machine?** Only through the account-wide session and weekly % that Claude Code reports (the statusline) or that you read from `/usage`. That usage shows up as external and is never treated as an estimation error.
+**Does it see what I do on claude.ai or another machine?** Only through the account-wide session and weekly % that Claude Code reports (the statusline) or that you read from `/usage`. That usage shows up as external and is never treated as an estimation error. Other Claude Code sessions on this machine are not external: navitok counts their tokens from the local transcripts.
 
 **Why does `/usage` attribute so much to navitok?** Claude Code counts everything Claude does while a skill is active, including the work itself. `/navitok:plan` keeps the navitok skill active while Claude plans your project, so that whole run is listed under navitok. We measured this in one real project:
 

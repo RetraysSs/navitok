@@ -3,7 +3,14 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.0.8] - 2026-12-24
+
+Parallel sessions no longer distort calibration, confidence uses the relative error, and the output trimming hook is gone.
+
+### Fixed
+
+- **A parallel Claude Code session was counted as usage outside Claude Code.** The account % rises with every session on the machine, but navitok compared it with one session's tokens. It now counts the tokens of all local sessions in the same time span, so % per token is closer to the truth and external usage is only what no local session explains. The sums are read from the local transcripts at session start and kept in `.navitok/machine_tokens.json` (time spans and token sums only).
+- **One long session could hold confidence at 0.** The error was measured in points, so a long session that was 19% off outweighed all others. Confidence and the stop threshold now use the relative error, and small sessions weigh less. On the measured project: confidence 29 instead of 0.
 
 ### Removed
 
@@ -11,12 +18,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- `/navitok:status` shows the error spread as a share of the estimate, and lists other Claude Code sessions on this machine apart from external usage. The weekly reserve covers both.
+- Records from before this version are counted again while their transcripts exist. Older ones are left out of the usage model, and `/navitok:status` says how many and why. If that leaves fewer than 5 sessions, calibration goes back to the cold start until there are 5 again.
 - **`scripts/run.py` is the only trimming path, for tests and builds.** It is off by default. `"run_wrapper": true` in `.navitok/config.json` tells Claude to use it, or an object with the limits (`max_lines`, `head`, `tail`, `context`, `keep_logs`).
 - The old `trim_output` setting is ignored. If it was on, `/navitok:setup` says so in one line. To keep changed limits, move them to `run_wrapper`.
 
 ### Added
 
 - README FAQ: why `/usage` can attribute most of your usage to navitok, with measured numbers.
+
+### Tests
+
+- `tests/test_overlap.py`: overlapping, partly overlapping and separate sessions, copied messages, subagents, missing transcripts, the time budget, the new formulas, and the v1.0.6 dogfood record as a real overlap case.
 
 ## [1.0.7] - 2026-12-23
 

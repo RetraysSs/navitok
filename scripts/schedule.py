@@ -324,7 +324,7 @@ def render_section(sched):
         out += ["", "Replan suggested at the next task boundary: "
                 + "; ".join(t["reason"] for t in sched["replan"]) + "."]
     reserved = sched["week"].get("external_reserved_pct")
-    ext = (f"{reserved:g}% of the week is reserved for usage outside Claude Code."
+    ext = (f"{reserved:g}% of the week is reserved for usage outside this project."
            if reserved is not None else "External usage is unknown, so nothing is reserved yet.")
     out += ["", f"Weekly cost is estimated as {sched['week']['per_session_ratio']:.3g}× the session cost. {ext}"]
     return "\n".join(out)

@@ -80,7 +80,7 @@ class Acceptance(unittest.TestCase):
         web = {i: 10.0 for i in (3, 8, 13, 18)}
         cal = calibrate.calibrate(history(LOW, web), NOW)
         self.assertAlmostEqual(cal["pct_per_token"], PPT, places=12)
-        self.assertEqual(cal["sigma_err"], base["sigma_err"])
+        self.assertEqual(cal["sigma_rel"], base["sigma_rel"])
         self.assertEqual(cal["threshold"], base["threshold"])
         for i in web:
             self.assertAlmostEqual(cal["sessions"][i]["external_pct"], 10.0, places=1)

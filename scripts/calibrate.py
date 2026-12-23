@@ -12,10 +12,14 @@ Learns from history.jsonl. Deterministic, stdlib only, never calls the model.
   unexplained external usage are flagged, down-weighted and not counted in n.
 - Weights: recent sessions weigh more (half-life HALF_LIFE records); records
   whose model or plan differs from the latest one are down-weighted.
-- Threshold (§10.1): 90 while n < 5, else 100 - 1.5 max_step - 2 sigma_err,
-  clamped to [90, 98]. sigma_err is the weighted standard deviation of
-  (local actual - estimate midpoint) per session.
-  Confidence: min(100, 5n) x (1 - min(1, sigma_err / 10)).
+- sigma_rel is the weighted standard deviation of the relative error,
+  (local actual - estimate midpoint) / estimate midpoint, per session. In
+  points, one long session would outweigh all others. Small sessions weigh
+  less: a reading is only good to +-1 point, which is a large share of them.
+- Threshold (§10.1): 90 while n < 5, else 100 - max_step x (1.5 + 2 sigma_rel),
+  clamped to [90, 98]. The session % is measured while you work, so only the
+  step still running at the threshold can overrun, by its own error.
+  Confidence: min(100, 5n) x (1 - min(1, sigma_rel)).
 
   calibrate.py update [--project-dir DIR]   write .navitok/calibration.json
   calibrate.py report --history PATH        print the calibration as JSON
@@ -38,6 +42,7 @@ import estimate  # noqa: E402
 import external  # noqa: E402
 import hookio  # noqa: E402
 import ledger  # noqa: E402
+import overlap  # noqa: E402
 import usage_read  # noqa: E402
 
 SCHEMA = 1
@@ -52,6 +57,8 @@ SPIRAL_FACTOR = 2.0     # local actual > 2x the summed upper estimates
 SPIRAL_MIN_PCT = 3.0
 EXTERNAL_OUTLIER_PCT = 5.0
 THRESHOLD_MIN, THRESHOLD_MAX = 90.0, 98.0
+SIZE_HALF_PCT = 4.0     # a session estimated at 4% weighs half as much as a long one
+CLI_BUDGET_S = 60.0     # reading transcripts outside a hook (overlap.py)
 
 
 def _num(x):
@@ -159,17 +166,23 @@ def _weights(rows):
     return ordered
 
 
-def threshold_from(n, max_step, sigma_err):
-    if n < MIN_N or max_step is None or sigma_err is None:
+def _size_weight(est_mid):
+    """Inverse variance of a relative error whose reading is off by about 1
+    point: near 0 for a 1% session, near 1 from 15% on."""
+    return est_mid ** 2 / (est_mid ** 2 + SIZE_HALF_PCT ** 2)
+
+
+def threshold_from(n, max_step, sigma_rel):
+    if n < MIN_N or max_step is None or sigma_rel is None:
         return THRESHOLD_MIN
-    t = 100.0 - 1.5 * max_step - 2.0 * sigma_err
+    t = 100.0 - max_step * (1.5 + 2.0 * sigma_rel)
     return min(THRESHOLD_MAX, max(THRESHOLD_MIN, t))
 
 
-def confidence_from(n, sigma_err):
-    if sigma_err is None:
+def confidence_from(n, sigma_rel):
+    if sigma_rel is None:
         return 0
-    return round(min(100, n * 5) * (1 - min(1.0, sigma_err / 10.0)))
+    return round(min(100, n * 5) * (1 - min(1.0, sigma_rel)))
 
 
 def calibrate(records, now=None, unreadable=0):
@@ -186,7 +199,8 @@ def calibrate(records, now=None, unreadable=0):
     data = [x for x in rows if x["error"] is not None]
     clean = [x for x in data if not x["outlier"]]
     n = len(clean)
-    _, sigma = _wstats([(x["error"], x["weight"]) for x in data])
+    _, sigma = _wstats([(x["error"] / x["est_mid"], x["weight"] * _size_weight(x["est_mid"]))
+                        for x in data if x["est_mid"] > 0])
 
     # max_step: a recorded per-task max step if any, else the largest
     # apportioned task actual (a task is an upper bound on one step).
@@ -247,7 +261,7 @@ def calibrate(records, now=None, unreadable=0):
         "token_weights": external.TOKEN_WEIGHTS,
         "weekly_per_session": _r(ratio, 4),
         "weekly_per_session_learned": ratio_learned,
-        "sigma_err": _r(sigma),
+        "sigma_rel": _r(sigma, 3),
         "max_step": _r(max_step),
         "threshold": _r(threshold),
         "confidence": conf,
@@ -273,10 +287,12 @@ def load(project_dir="."):
     return data if isinstance(data, dict) else None
 
 
-def update(project_dir=".", now=None):
+def update(project_dir=".", now=None, transcripts=None, budget_s=overlap.HOOK_BUDGET_S):
     nav = _nav(project_dir)
     records, problems = ledger.read_all(nav / "history.jsonl", with_errors=True)
-    cal = calibrate(records, now, unreadable=len(problems))
+    counted = overlap.fill(nav, records, root=transcripts, budget_s=budget_s) if records else records
+    cal = calibrate(counted, now, unreadable=len(problems))
+    cal["spans_pending"] = overlap.pending(nav, records, root=transcripts)
     tmp = nav / (CALIBRATION_FILE + ".tmp")
     tmp.write_text(json.dumps(cal, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     os.replace(tmp, nav / CALIBRATION_FILE)
@@ -346,8 +362,10 @@ def status_text(project_dir="."):
              f"- Session: {_f(used)} used, {_f(left)} left before the {_f(threshold)} threshold{stale}"]
     n = cal.get("n", 0)
     if cal.get("learned"):
+        rel = cal.get("sigma_rel")
+        spread = f"±{rel * 100:.0f}% of the estimate" if _num(rel) else "unknown"
         lines.append(f"- Calibration: {n} learned sessions, confidence {cal.get('confidence')}/100, "
-                     f"error spread ±{_f(cal.get('sigma_err'))}, largest step {_f(cal.get('max_step'))}")
+                     f"error spread {spread}, largest step {_f(cal.get('max_step'))}")
     else:
         lines.append(f"- Calibration: cold start ({counters(cal)}), "
                      f"threshold fixed at 90%, confidence {cal.get('confidence', 0)}/100")
@@ -358,7 +376,8 @@ def status_text(project_dir="."):
         wk = ext["weekly"]
         lines.append(f"- Week: {_f(week.get('used_pct'))} used; external usage this week "
                      f"{_f(wk['this_week'])} (typical week P80 {_f(wk['p80'])}), "
-                     f"{_f(ext.get('reserve_pct'))} reserved")
+                     f"other Claude Code sessions here {_f(wk.get('other_local'))}, "
+                     f"{_f(ext.get('reserve_pct'))} reserved for both")
     else:
         lines.append(f"- Week: {_f(week.get('used_pct'))} used; external usage unknown "
                      f"(needs {external.MIN_SESSIONS} sessions with token data)")
@@ -419,7 +438,7 @@ def main(argv=None):
         return hook_main()
     try:
         if args.cmd == "update":
-            cal = update(args.project_dir)
+            cal = update(args.project_dir, budget_s=CLI_BUDGET_S)
             print(f"Calibrated from {cal['n_records']} records: n={cal['n']}, "
                   f"threshold {cal['threshold']}%, confidence {cal['confidence']}")
         elif args.cmd == "report":
@@ -428,6 +447,8 @@ def main(argv=None):
                 cal.pop("sessions")
             print(json.dumps(cal, indent=2, ensure_ascii=False))
         else:
+            if (load(args.project_dir) or {}).get("spans_pending"):
+                update(args.project_dir, budget_s=CLI_BUDGET_S)
             print(status_text(args.project_dir))
         return 0
     except OSError as exc:

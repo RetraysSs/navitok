@@ -16,6 +16,10 @@ Schema 2 adds three optional fields to the §10.5 draft:
   uncredited_tasks       ids of plan tasks finished while another session was
                          also open, when it is unclear which one finished them.
                          Absent when there are none.
+  machine_tokens         (1.0.8, dogfood ledger; also inside parts) tokens of
+                         all Claude Code sessions on this machine in the same
+                         time span, this one included. In projects these sums
+                         are in .navitok/machine_tokens.json (overlap.py).
 Unknown numbers are null, never guessed.
 """
 
@@ -91,6 +95,7 @@ def validate(record):
         if v is not None and not isinstance(v, str):
             errors.append(f"{key} must be a string or null")
     _check_tokens(record.get("local_tokens"), "local_tokens", errors)
+    _check_tokens(record.get("machine_tokens"), "machine_tokens", errors)
     if not isinstance(record.get("helpers", []), list):
         errors.append("helpers must be a list")
     tasks = record.get("tasks", [])

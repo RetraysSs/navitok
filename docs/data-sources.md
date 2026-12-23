@@ -102,6 +102,30 @@ External usage (§10.3) needs the local share of the account-wide %. No document
 - **Weekly profile:** uses ISO weeks (UTC), not the account's own weekly window. The weekly % rise *between* consecutive records in the same week counts as external. In the dogfood ledger that gap also holds unrecorded local chores, so the profile overstates external usage there.
 - **Until 5 sessions** have token data, external usage is `unknown` (null) and nothing is reserved.
 
+### All local sessions in a time span (1.0.8, `scripts/overlap.py`)
+
+A parallel session in any project raises the account % too, so since 1.0.8 the tokens above are those of **all** Claude Code sessions on this machine in the record's time span.
+
+- **Documented:** transcripts live under `~/.claude/projects/` (hooks page, `transcript_path`), or `$CLAUDE_CONFIG_DIR/projects/` (env-vars page). `cleanupPeriodDays` sets how long Claude Code keeps them (settings reference).
+- **Unstable:** the transcript format (`type`, `timestamp`, `message.id`, `message.usage`). It is internal to Claude Code. Without a transcript folder, navitok falls back to the session's own tokens.
+- **Counted once:** a message copied into another transcript keeps its `message.id`.
+- **Stored:** `.navitok/machine_tokens.json`, `{"<start>|<end>": {token sums}}`, or `null` when the record's own session is no longer in the transcripts. No project names, session ids or text.
+- **When:** in the `SessionStart` calibration, at most 2 s before the last span is started and 4 s in total. The rest waits for the next start or `/navitok:status`. `Stop` and `SessionEnd` are unchanged.
+- **Cost (Windows 11, Python 3.14, 93 transcripts, 353 MB):** reading all files whole takes 2.4 s. With the binary search one 7-minute span takes 0.19 s including Python's start. First start after the update, 10–15 records: 1.5–2 s, once. Later starts without new records: 4–8 ms.
+
+Before and after on the measured project (15 records, 7 with tasks) and another one on the same machine (10 records):
+
+| | Own tokens only | All local sessions |
+|---|---|---|
+| % per million weighted tokens, measured project | 9.2 | 6.6 |
+| Relative error spread, measured project | 25% | 18% |
+| Confidence, measured project | 26 (0 with the 1.0.7 formula) | 29 |
+| % per million weighted tokens, other project | 8.7 | 4.2 |
+
+- With 7 learned sessions, confidence cannot exceed 35.
+- The dogfood record v1.0.6 is a real overlap case: the parallel session made up about 39% of the weighted tokens in its span.
+- **Known limit:** two overlapping sessions of the *same* project each see the same external usage, so the weekly profile counts it twice, as before.
+
 ## Statusline (checked 2026-11-24)
 
 Source: https://code.claude.com/docs/en/statusline. Status: **documented**.

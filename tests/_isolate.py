@@ -17,6 +17,7 @@ if "NAVITOK_TEST_HOME" not in os.environ:
     _home = tempfile.mkdtemp(prefix="navitok-home-")
     os.environ["NAVITOK_TEST_HOME"] = os.environ["HOME"] = os.environ["USERPROFILE"] = _home
     os.environ["NAVITOK_HOME"] = os.path.join(_home, ".navitok")
+    os.environ.pop("CLAUDE_CONFIG_DIR", None)  # would point at real transcripts
     os.mkdir(os.environ["NAVITOK_HOME"])
     atexit.register(shutil.rmtree, _home, True)
 
