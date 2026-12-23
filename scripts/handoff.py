@@ -31,6 +31,7 @@ from pathlib import Path
 from string import Template
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import hookio  # noqa: E402
 import plan as planmod  # noqa: E402
 import usage_read  # noqa: E402
 
@@ -279,9 +280,7 @@ def hook_main(stdin=None):
     """SessionStart: plain stdout on exit 0 is added to Claude's context
     (docs/data-sources.md). Print the summary or nothing. Never fail."""
     try:
-        stdin = stdin or sys.stdin
-        raw = stdin.buffer.read() if hasattr(stdin, "buffer") else stdin.read().encode("utf-8")
-        payload = json.loads(raw.decode("utf-8-sig", errors="replace") or "{}")
+        payload = hookio.read_payload("handoff", stdin)
         if payload.get("source") in QUIET_SOURCES:
             return 0
         text = summary(payload.get("cwd") or os.getcwd())

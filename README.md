@@ -205,7 +205,7 @@ The hook only sees commands that succeed: Claude Code does not run `PostToolUse`
 3. Set up the statusline. It is the fresh source of the account reading; without it most sessions have no reading at their start or end.
 4. Start Claude Code in the folder that holds `.navitok/`. Sessions started in another folder are not recorded.
 
-**"⚠ N hook errors" in the statusline or status.** navitok's hooks never block a session, so a failure is written to `~/.navitok/errors.log` instead (one log for all projects). `/navitok:setup` lists the newest errors and marks them as seen, which clears the warning. Please open an issue with the lines if they keep coming back.
+**"⚠ N hook errors" in the statusline or status.** navitok's hooks never block a session, so a failure is written to `~/.navitok/errors.log` instead (one log for all projects). Each line names the hook, the navitok version, the project and the file. `/navitok:setup` lists the newest errors and marks them as seen, which clears the warning. Please open an issue with the lines if they keep coming back.
 
 **"Last reading is over 10 min old".** Normal at session start and when the statusline has not drawn for a while. It refreshes on its own while the statusline runs, or give a `/usage` reading.
 

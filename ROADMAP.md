@@ -589,6 +589,11 @@ If a sprint spans more than one session, record each session separately.
 **Sprint 1 — Release the task credit fix `S`** (1.0.6)
 - [X] Finished tasks survive a session without `SessionEnd`, and a response cut off by an API error (`StopFailure`)
 - [X] `tasks: waiting for usage 3/5` while the usage model is not learned
+- [X] Push and tag
+
+**Patch 1.0.7 — Damaged JSON and the error log `S`** (added before Sprint 2, from an `Invalid \escape` entry in the error log)
+- [X] Find the writer: a manual smoke test with hand-written JSON, not navitok or Claude Code
+- [X] Hooks log and fall back on damaged payloads and files; error lines name hook, version, project and file
 - [ ] Push and tag (needs approval)
 
 **Sprint 2 — Measure only `S`** (no code changes; the maintainer reviews the tables before Sprint 3; needs the real project's path, read-only)

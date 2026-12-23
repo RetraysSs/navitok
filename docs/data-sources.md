@@ -301,9 +301,10 @@ Plugins reference and plugin loading docs, via a web-fetch subagent (quotes as i
 
 ### Hook error log (1.0.4)
 
-- navitok's own file, not a Claude Code source: `~/.navitok/errors.log`, one line per hook failure (`<UTC ISO> [<hook>] <project>: <Type>: <message>`), for every project. It replaces the per-project `.navitok/hook-errors.log` (old files are left in place, not read). Past 256 KB it is cut to the newest 200 lines.
+- navitok's own file, not a Claude Code source: `~/.navitok/errors.log`, one line per hook failure (`<UTC ISO> [<hook>] v<version> <project> (<file>): <Type>: <message>`, since 1.0.7; `(stdin)` is the hook's payload, and the file is left out when none is at fault), for every project. It replaces the per-project `.navitok/hook-errors.log` (old files are left in place, not read). Past 256 KB it is cut to the newest 200 lines.
 - `~/.navitok/errors.seen` holds the newest timestamp `doctor.py check` has listed. The statusline and `calibrate.py status` warn while newer lines exist. The statusline only stats both files and reads the log only when it is newer than the marker.
-- `NAVITOK_HOME` overrides `~/.navitok` for this log. The test suite sets it to a temporary folder (`tests/_isolate.py`), so tests never touch the user's real log.
+- Damaged JSON (1.0.7, `scripts/hookio.py`): a payload is recovered when unescaped backslashes are the only fault, else replaced by the project folder (`CLAUDE_PROJECT_DIR`). A damaged file under `.navitok/` is logged once while unseen, and only by hooks. `~/.claude.json` is Claude Code's file and is never reported.
+- `NAVITOK_HOME` overrides `~/.navitok` for this log. Set it, and build the payload with `json.dumps`, when running a hook by hand: a smoke test without either wrote the false `Invalid \escape` entry of 2026-12-23 into the real log. The test suite sets it to a temporary folder (`tests/_isolate.py`), so tests never touch the user's real log.
 
 ## navitok's own overhead (measured 2026-12-01, for 1.0.5)
 

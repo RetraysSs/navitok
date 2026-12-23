@@ -21,6 +21,7 @@ from string import Template
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import estimate  # noqa: E402
+import hookio  # noqa: E402
 
 SCHEMA = 1
 MODES = ("strict", "flex")
@@ -32,7 +33,9 @@ TEMPLATE = Path(__file__).resolve().parent.parent / "skills" / "navitok" / "refe
 
 
 class PlanError(ValueError):
-    pass
+    def __init__(self, message, filename=None):
+        super().__init__(message)
+        self.filename = filename  # the file at fault, named in the hook error log
 
 
 def navitok_dir(project_dir="."):
@@ -43,7 +46,7 @@ def _read_json(path):
     try:
         return json.loads(Path(path).read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
-        raise PlanError(f"{path}: invalid JSON ({exc})") from exc
+        raise PlanError(f"{path}: invalid JSON ({exc})", path) from exc
 
 
 def _write_json(path, data):
@@ -62,17 +65,14 @@ def load_config(project_dir="."):
     if path.exists():
         data = _read_json(path)
         if not isinstance(data, dict):
-            raise PlanError(f"{path}: must be an object")
+            raise PlanError(f"{path}: must be an object", path)
         cfg.update(data)
     cfg.pop(CALIBRATION_KEY, None)
     cal_path = navitok_dir(project_dir) / "calibration.json"
     if cal_path.exists():  # script-owned (calibrate.py); attached, never written back
-        try:
-            cal = json.loads(cal_path.read_text(encoding="utf-8"))
-            if isinstance(cal, dict):
-                cfg[CALIBRATION_KEY] = cal
-        except (OSError, ValueError):
-            pass
+        cal = hookio.load_json(cal_path)
+        if isinstance(cal, dict):
+            cfg[CALIBRATION_KEY] = cal
     return cfg
 
 

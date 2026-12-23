@@ -28,6 +28,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import hookio  # noqa: E402
 import plan as planmod  # noqa: E402
 import usage_read  # noqa: E402
 
@@ -336,12 +337,8 @@ def schedule_path(project_dir):
 
 
 def load_schedule(project_dir):
-    path = schedule_path(project_dir)
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else None
-    except (OSError, ValueError):
-        return None
+    data = hookio.load_json(schedule_path(project_dir))
+    return data if isinstance(data, dict) else None
 
 
 def recompute(project_dir=".", reading=None, now=None, cache_path=None, use_account=True):
@@ -352,7 +349,7 @@ def recompute(project_dir=".", reading=None, now=None, cache_path=None, use_acco
     _, plan = planmod._load_plan(project_dir)
     errs = planmod.validate(plan)
     if errs:
-        raise planmod.PlanError("; ".join(errs))
+        raise planmod.PlanError("; ".join(errs), nav / "plan.json")
     cfg = planmod.load_config(project_dir)
     if reading is None and use_account:
         reading = usage_read.account_usage(nav / SNAPSHOT_FILE, cache_path, now=now)
@@ -400,9 +397,7 @@ def hook_main(stdin=None, cache_path=None):
     (docs/data-sources.md). Print the Tier-1 line or nothing. Never fail."""
     nav = None
     try:
-        stdin = stdin or sys.stdin
-        raw = stdin.buffer.read() if hasattr(stdin, "buffer") else stdin.read().encode("utf-8")
-        payload = json.loads(raw.decode("utf-8-sig", errors="replace") or "{}")
+        payload = hookio.read_payload("prompt", stdin)
         project = payload.get("cwd") or os.getcwd()
         nav = planmod.navitok_dir(project)
         if not (nav / "plan.json").is_file():

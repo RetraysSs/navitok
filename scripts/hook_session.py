@@ -50,6 +50,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import external  # noqa: E402
+import hookio  # noqa: E402
 import ledger  # noqa: E402
 import usage_read  # noqa: E402
 
@@ -73,11 +74,9 @@ def _state_path(nav, session_id):
 
 
 def _read_json(path):
-    try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return None
+    """A JSON object from a file, or None (missing, or damaged: then logged)."""
+    data = hookio.load_json(path)
+    return data if isinstance(data, dict) else None
 
 
 def _write_json(path, data):
@@ -508,6 +507,11 @@ def on_start(payload, nav, now=None, cache_path=None):
     # Flush sessions that never got a SessionEnd.
     for stale in sorted((nav / STATE_DIR).glob("*.json")) if (nav / STATE_DIR).is_dir() else []:
         state = _read_json(stale)
+        if state is None and stale.is_file():  # damaged, and logged (1.0.7)
+            os.replace(stale, stale.with_name(stale.name + ".bad"))  # kept for a look
+            if stale == _state_path(nav, session_id):  # resumed: earlier work must still count
+                _write_json(stale, rebuilt_state(payload, nav, now, cache_path))
+            continue
         if state and state.get("session_id") == session_id:
             continue
         if state and state.get("start"):
@@ -562,6 +566,14 @@ def start_from_transcript(payload, snap):
             "model": snap.get("model"), "effort": snap.get("effort"), "from_transcript": True}
 
 
+def rebuilt_state(payload, nav, now, cache_path=None):
+    """Session state from the transcript alone, for a damaged state file. The
+    account reading at the start is unknown, and so are the finished tasks."""
+    snap = snapshot(payload, nav, now, cache_path)
+    return {"session_id": payload.get("session_id"), TRANSCRIPT_KEY: payload.get("transcript_path"),
+            "start": start_from_transcript(payload, snap), "last": snap, "helpers": helpers_for(nav.parent)}
+
+
 def on_stop(payload, nav, now=None, cache_path=None):
     now = now or _now()
     path = _state_path(nav, payload.get("session_id"))
@@ -581,16 +593,23 @@ def on_stop(payload, nav, now=None, cache_path=None):
 
 def on_end(payload, nav, now=None, cache_path=None):
     path = _state_path(nav, payload.get("session_id"))
+    now = now or _now()
+    damaged = path.is_file()
     state = _read_json(path)
+    damaged = damaged and state is None
+    if damaged:  # the transcript still has the session: record it from there (1.0.7)
+        state = rebuilt_state(payload, nav, now, cache_path)
     if not state or not state.get("start"):
         return
-    now = now or _now()
     end_reading = usage_read.account_usage(nav / SNAPSHOT_FILE, cache_path, now=now)
     close_previous_window(state, previous_point(nav, state.get("session_id"), now))
     end_reading, note = end_for_window(state, end_reading)
     observe_tasks(state, nav, now)
-    _append(build_record(state, end_reading, reason=payload.get("reason"), ts_end=usage_read.iso(now),
-                         tasks=state.get("tasks_done"), end_note=note), nav)
+    record = build_record(state, end_reading, reason=payload.get("reason"), ts_end=usage_read.iso(now),
+                          tasks=state.get("tasks_done"), end_note=note)
+    if damaged:
+        record["notes"] += "; state file was damaged: rebuilt from the transcript"
+    _append(record, nav)
     path.unlink(missing_ok=True)
 
 
@@ -601,12 +620,9 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     try:
         handler = HANDLERS[argv[0]]
-        # Claude Code sends UTF-8. Do not rely on sys.stdin's encoding: on Windows it
-        # is the ANSI code page (e.g. cp1254), which garbles non-ASCII paths.
-        raw = sys.stdin.buffer.read() if hasattr(sys.stdin, "buffer") else sys.stdin.read().encode("utf-8")
-        payload = json.loads(raw.decode("utf-8-sig", errors="replace") or "{}")
+        payload = hookio.read_payload(argv[0])
         nav = _navitok_dir(payload)
-        if nav:
+        if nav and payload.get("session_id"):  # without an id there is no session to record
             handler(payload, nav)
     except Exception as exc:  # never block the session; log it for /navitok:setup (1.0.4)
         import errlog

@@ -23,6 +23,9 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import hookio  # noqa: E402
+
 MAX_AGE_S = 600  # readings older than this are flagged stale
 TOKEN_FIELDS = (
     ("input", "input_tokens"),
@@ -58,14 +61,6 @@ def parse_ts(value):
 
 def iso(dt):
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if dt else None
-
-
-def _load_json(path):
-    try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return None
 
 
 # --------------------------------------------------------------------------
@@ -194,7 +189,7 @@ def read_statusline_snapshot(path, now=None):
     {"schema": 1, "captured_at": <epoch s>, "rate_limits": <statusline rate_limits>}.
     The rate_limits shape is documented in the statusline docs."""
     now = now or datetime.now(timezone.utc)
-    data = _load_json(path)
+    data = hookio.load_json(path)
     if not isinstance(data, dict) or not isinstance(data.get("rate_limits"), dict):
         return None
     rl = data["rate_limits"]
@@ -214,7 +209,11 @@ def read_usage_cache(path=None, now=None):
     else from the file (account IDs etc.) is returned."""
     now = now or datetime.now(timezone.utc)
     path = path or os.path.join(os.path.expanduser("~"), ".claude.json")
-    data = _load_json(path)
+    try:  # Claude Code's own file: not ours to report when it is caught mid-write
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None
     if not isinstance(data, dict):
         return None
     cache = data.get("cachedUsageUtilization")
@@ -244,7 +243,7 @@ def read_previous(path, now=None):
     reading = read_statusline_snapshot(path, now)
     if reading is None:
         return None
-    data = _load_json(path)
+    data = hookio.load_json(path)
     tokens = data.get("tokens")
     by_model = data.get("by_model")
     return {"reading": reading, "ts": reading["fetched_at"],
@@ -280,7 +279,7 @@ def save_manual(path, reading, now=None):
 
 def read_manual(path, now=None):
     now = now or datetime.now(timezone.utc)
-    data = _load_json(path) if path else None
+    data = hookio.load_json(path) if path else None
     if not isinstance(data, dict):
         return None
     s_pct, w_pct = _num(data.get("session_pct")), _num(data.get("weekly_pct"))

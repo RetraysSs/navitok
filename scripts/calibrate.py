@@ -36,6 +36,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import estimate  # noqa: E402
 import external  # noqa: E402
+import hookio  # noqa: E402
 import ledger  # noqa: E402
 import usage_read  # noqa: E402
 
@@ -268,11 +269,8 @@ def _nav(project_dir):
 
 
 def load(project_dir="."):
-    try:
-        data = json.loads((_nav(project_dir) / CALIBRATION_FILE).read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else None
-    except (OSError, ValueError):
-        return None
+    data = hookio.load_json(_nav(project_dir) / CALIBRATION_FILE)
+    return data if isinstance(data, dict) else None
 
 
 def update(project_dir=".", now=None):
@@ -391,9 +389,7 @@ def status_text(project_dir="."):
 def hook_main(stdin=None):
     """SessionStart: refresh calibration.json. Silent, never fails."""
     try:
-        stdin = stdin or sys.stdin
-        raw = stdin.buffer.read() if hasattr(stdin, "buffer") else stdin.read().encode("utf-8")
-        payload = json.loads(raw.decode("utf-8-sig", errors="replace") or "{}")
+        payload = hookio.read_payload("calibrate", stdin)
         project = payload.get("cwd") or os.getcwd()
         if (_nav(project) / "history.jsonl").is_file():
             update(project)

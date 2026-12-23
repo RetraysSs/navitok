@@ -3,6 +3,28 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.0.7] - 2026-12-23
+
+Hooks keep recording when a JSON file or payload is damaged, and an error line says where it came from.
+
+### Fixed
+
+- **A damaged session state file lost the whole session.** `SessionEnd` recorded nothing, and the next `SessionStart` deleted the file without a word. The session is now recorded from its transcript, with a note; its start % and finished tasks are unknown and stay empty. A damaged file of another session is renamed to `<id>.json.bad` instead of being deleted.
+- **A hook payload with unescaped backslashes** (`"cwd":"C:\Users\..."`) stopped the hook. It is now logged and read with the backslashes taken literally. A payload that cannot be read at all falls back to the project folder, so the schedule and the handoff line still work.
+
+### Changed
+
+- Lines in `~/.navitok/errors.log` name the hook, the navitok version, the project folder and the file: `2026-12-23T10:20:28Z [stop] v1.0.7 C:/work/app (stdin): JSONDecodeError: ...`. Before, a payload error named none of them except the hook.
+- Damaged files that navitok falls back from (session state, usage snapshot, schedule, calibration) are logged once instead of silently skipped.
+
+### Notes
+
+- The report behind this release was a false alarm: `Invalid \escape: line 1 column 28` came from a manual smoke test during the 1.0.6 work, which pasted a Windows path into hand-written JSON. No real `Stop` hook failed and no record was lost. navitok itself writes JSON only with `json.dump`.
+
+### Tests
+
+- 13 new tests in `tests/test_hookio.py`, with Windows paths that contain backslashes and `Ü`, including one through the real `hooks/run.sh`.
+
 ## [1.0.6] - 2026-12-23
 
 Finished tasks are no longer lost, and the counters say what they wait for.

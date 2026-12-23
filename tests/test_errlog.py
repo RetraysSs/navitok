@@ -30,9 +30,19 @@ class Log(unittest.TestCase):
         self.home = Path(os.environ["NAVITOK_HOME"])
 
     def test_record_one_line_with_project(self):
-        errlog.record("prompt", ValueError("bad\nplan  file"), Path("C:/work/prój Ü"), now=NOW)
-        lines = errlog.entries()
-        self.assertEqual(lines, ["2026-12-01T12:00:00Z [prompt] C:/work/prój Ü: ValueError: bad plan file"])
+        project = "C:\\work\\prój Ü"
+        errlog.record("prompt", ValueError("bad\nplan  file"), project, now=NOW)
+        errlog.record("stop", ValueError("x"), project, now=NOW, file=project + "\\.navitok\\plan.json")
+        errlog.record("stop", OSError(13, "denied", "D:\\other\\Ü.json"), project, now=NOW)
+        with unittest.mock.patch.object(errlog, "__file__", str(self.home / "scripts" / "errlog.py")):
+            errlog.record("end", ValueError("y"), project, now=NOW)  # no plugin.json there
+        head = f"v{errlog.version()} C:/work/prój Ü"
+        self.assertEqual([ln[21:] for ln in errlog.entries()], [
+            f"[prompt] {head}: ValueError: bad plan file",
+            f"[stop] {head} (.navitok/plan.json): ValueError: x",
+            f"[stop] {head} (D:/other/Ü.json): PermissionError: [Errno 13] denied: 'D:\\\\other\\\\Ü.json'",
+            "[end] v? C:/work/prój Ü: ValueError: y"])
+        self.assertEqual(errlog.entries()[0][:21], "2026-12-01T12:00:00Z ")
 
     def test_never_raises(self):
         blocker = self.home / "file"
@@ -73,7 +83,7 @@ class Hooks(unittest.TestCase):
 
     def run_hook(self, script, *args, stdin=b"{not json"):
         r = subprocess.run([sys.executable, str(ROOT / "scripts" / script), *args],
-                           input=stdin, capture_output=True, timeout=30)
+                           input=stdin, capture_output=True, timeout=30, cwd=os.environ["NAVITOK_HOME"])
         self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_each_hook_logs(self):
@@ -87,8 +97,8 @@ class Hooks(unittest.TestCase):
     def test_trim_logs(self):
         import trim_output
         with unittest.mock.patch.object(trim_output, "handle", side_effect=RuntimeError("boom")):
-            self.assertEqual(trim_output.hook_main(stdin=b"{}"), 0)
-        self.assertIn("[trim] RuntimeError: boom", errlog.entries()[-1])
+            self.assertEqual(trim_output.hook_main(stdin=json.dumps({"cwd": "C:\\Ü"}).encode("utf-8")), 0)
+        self.assertIn(f"[trim] v{errlog.version()} C:/Ü: RuntimeError: boom", errlog.entries()[-1])
 
 
 class Visible(unittest.TestCase):

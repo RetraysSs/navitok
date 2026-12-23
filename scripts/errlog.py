@@ -4,7 +4,11 @@ Hooks never block a session, so a failure used to be written to the project's
 .navitok/hook-errors.log, where nobody looked. Now every hook writes one line
 to ~/.navitok/errors.log:
 
-    2026-12-01T10:00:00Z [prompt] C:/work/app: PlanError: plan.json: ...
+    2026-12-01T10:00:00Z [prompt] v1.0.7 C:/work/app (.navitok/plan.json): PlanError: ...
+
+that is: the hook, the version of the navitok that ran (two can be installed at
+once), the project folder and, when one is at fault, the file ("stdin" is the
+hook's payload).
 
 `/navitok:status` and the statusline show a one-line warning while the log has
 entries newer than the last `/navitok:setup check`, which lists them and marks
@@ -17,6 +21,7 @@ and reading must never blank the statusline. Stdlib only, local files only.
 
 from __future__ import annotations
 
+import json
 import os
 from datetime import datetime, timezone
 from pathlib import Path
@@ -42,14 +47,35 @@ def _iso(now=None):
     return (now or datetime.now(timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def record(source, exc, project=None, home=None, now=None):
-    """Append one line for a hook failure. Never raises."""
+def version():
+    """The running navitok's version from its own plugin.json, or "?"."""
+    try:
+        manifest = Path(__file__).resolve().parent.parent / ".claude-plugin" / "plugin.json"
+        return str(json.loads(manifest.read_text(encoding="utf-8"))["version"])
+    except Exception:
+        return "?"
+
+
+def _slashes(path):
+    return str(path).replace("\\", "/")
+
+
+def record(source, exc, project=None, home=None, now=None, file=None, note="", once=False):
+    """Append one line for a hook failure. Never raises. Without `project` the
+    session's project folder is named; `file` defaults to the exception's own
+    `filename`. `once`: skip it while the same line is already unseen."""
     try:
         path = log_path(home)
         path.parent.mkdir(parents=True, exist_ok=True)
-        where = f" {str(project).replace(chr(92), '/')}:" if project else ""
-        msg = " ".join(str(exc).split())[:MAX_MSG]
-        line = f"{_iso(now)} [{source}]{where} {type(exc).__name__}: {msg}\n"
+        where = _slashes(project or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
+        file = _slashes(file or getattr(exc, "filename", None) or "")
+        if file.startswith(where.rstrip("/") + "/"):
+            file = file[len(where.rstrip("/")) + 1:]
+        msg = " ".join(str(exc).split())[:MAX_MSG] + (f" {note}" if note else "")
+        text = f"[{source}] v{version()} {where}{f' ({file})' if file else ''}: {type(exc).__name__}: {msg}"
+        if once and any(ln[21:] == text for ln in unseen(home)):
+            return
+        line = f"{_iso(now)} {text}\n"
         with open(path, "a", encoding="utf-8", newline="\n") as f:
             f.write(line)
         if path.stat().st_size > MAX_BYTES:

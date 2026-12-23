@@ -216,17 +216,19 @@ def handle(payload, now=None):
 
 
 def hook_main(stdin=None):
+    payload = {}
     try:
         raw = (stdin if stdin is not None else
                sys.stdin.buffer.read() if hasattr(sys.stdin, "buffer") else sys.stdin.read().encode("utf-8"))
         if isinstance(raw, str):
             raw = raw.encode("utf-8")
-        out = handle(json.loads(raw.decode("utf-8-sig", errors="replace") or "{}"))
+        payload = json.loads(raw.decode("utf-8-sig", errors="replace") or "{}")
+        out = handle(payload)
         if out:
             sys.stdout.buffer.write(json.dumps(out, ensure_ascii=False).encode("utf-8"))
     except Exception as exc:  # the original output stays; log it for /navitok:setup (1.0.4)
         import errlog
-        errlog.record("trim", exc)
+        errlog.record("trim", exc, payload.get("cwd") if isinstance(payload, dict) else None)
     return 0
 
 
