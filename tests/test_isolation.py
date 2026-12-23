@@ -19,12 +19,11 @@ class IsolationTest(unittest.TestCase):
                    if not IMPORT.search(p.read_text(encoding="utf-8"))]
         self.assertEqual(missing, [], "add `import _isolate` to these test modules")
 
-    def test_navitok_home_is_a_temp_folder(self):
-        home = Path(os.environ["NAVITOK_HOME"]).resolve()
-        real = (Path(os.path.expanduser("~")) / ".navitok").resolve()
-        self.assertNotEqual(home, real)
-        self.assertTrue(str(home).startswith(str(Path(tempfile.gettempdir()).resolve())))
-        self.assertTrue(home.is_dir())
+    def test_home_and_navitok_home_are_temp_folders(self):
+        temp = str(Path(tempfile.gettempdir()).resolve())
+        for home in (os.environ["NAVITOK_HOME"], os.environ["HOME"], os.path.expanduser("~")):
+            self.assertTrue(str(Path(home).resolve()).startswith(temp), home)
+            self.assertTrue(Path(home).is_dir(), home)
 
 
 if __name__ == "__main__":

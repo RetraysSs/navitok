@@ -24,6 +24,7 @@ Hooks keep recording when a JSON file or payload is damaged, and an error line s
 ### Tests
 
 - 13 new tests in `tests/test_hookio.py`, with Windows paths that contain backslashes and `Ü`, including one through the real `hooks/run.sh`.
+- The whole suite runs in a temporary home folder. Before, three test modules could repoint `~/.navitok/plugin_root` (the statusline launcher's target) to the repository until the next session start.
 
 ## [1.0.6] - 2026-12-23
 

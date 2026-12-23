@@ -225,6 +225,7 @@ The estimates started out 2–10× too high and have stayed inside their range s
 - Scripts use the **Python 3.10+ standard library only** (including `curses` for the panel). Do not add dependencies.
 - Tests: `python3 -m unittest discover -s tests -v` (`python` on Windows). CI runs them on Windows, Linux and macOS with Python 3.10 and the latest 3.x (`.github/workflows/tests.yml`).
 - Local plugin testing: `claude --plugin-dir .`, then `/reload-plugins` after changes.
+- **Manual smoke tests use an isolated home, like the test suite.** Point `HOME`, `USERPROFILE` and `NAVITOK_HOME` at a temporary folder before running a hook or script by hand, so it never writes to your real `~/.navitok/`. Build hook payloads with `json.dumps`, never by pasting values into JSON.
 - Hooks and the statusline must be fast. They read local files only, make no network calls, and stay silent unless something changed.
 - Claude Code's hook events, statusline fields and plugin manifest fields change over time. Check the official docs before using one, and record what you find in [`docs/data-sources.md`](docs/data-sources.md). Undocumented sources are allowed only behind an adapter with a fallback, marked unstable there.
 - Never commit real user transcripts as fixtures. Use synthetic or anonymised data. The dogfood ledger is public and holds only percentages, token counts, task metadata and short notes.
