@@ -1,13 +1,24 @@
 # Handoff
 
-## Start here: Sprint 3a (remove the trimming hook), in a fresh session
+## Start here: Sprint 4a (handoff per branch), after the maintainer's approval
 
-- **Plan:** ROADMAP §8 "1.0.6–1.0.x — Field-report fixes": 3a, 3b, 4a, 4b, 5, in that order. The maintainer reviewed the Sprint 2 tables on 2026-12-23, and the decisions are written into 3a, 3b and 5. Nothing of Sprint 3 is implemented yet.
-- **Decisions:** (1) the `PostToolUse` trimming hook goes, `run.py` stays as the only, opt-in path; (2) relative error for confidence, combined with counting all local sessions; (3) one usage model per Claude model with a pooled fallback, no mid-session segments, effort still recorded; (4) a README FAQ entry on the `/usage` attribution.
-- **Open before 3a:** what switches `run.py` on once `trim_output` is ignored, and where its overrides live. The points to settle for 3b are listed there too.
-- **Before any work:** ask for `/usage`, ask about claude.ai and other sessions, write the estimate per task. The last two estimates were too high (4.5–9% vs 2%, 4–9.5% vs 3%).
-- **New rule (README, Contributing):** manual smoke tests run in an isolated home (`HOME`, `USERPROFILE`, `NAVITOK_HOME`), like the test suite.
-- **CI:** 1.0.7 passed on Windows and Linux (both Python versions) and on macOS with Python 3.10. The macOS / Python 3.x jobs were still queued at 11:08 UTC: check them. The red CI mark on 1.0.6 is not a test failure: GitHub had no macOS runner free, so one job never started.
+- **Plan:** ROADMAP §8 "1.0.6–1.0.x — Field-report fixes": 4a, 4b, 5, in that order. 3a and 3b are done.
+- **First:** 1.0.8 is committed locally. **Not pushed, not tagged:** the maintainer decides after review. Then check CI on all three systems.
+- **Waiting for the maintainer's OK** (decided during the sprint, easy to change): the key name `run_wrapper`; leaving out old records whose transcripts are gone; the threshold formula; reserving weekly % for other local sessions too.
+- **Before any work:** ask for `/usage`, ask about claude.ai and other sessions, write the estimate per task.
+- **For Sprint 5:** `.navitok/machine_tokens.json` has no split per model. A model-specific rate needs one, and old spans can only be summed again while their transcripts exist (30 days by default).
+- **Run the tests in parallel:** one process per `tests/test_*.py`, 6 at a time, takes ~7 s instead of ~24 s. The files do not depend on each other.
+
+## Previous sprint: Sprint 3 of the field-report fixes (3a and 3b, version 1.0.8), done; not pushed
+
+- **3a, trimming hook removed:** no `PostToolUse` hook, `run.sh` ignores unknown arguments (a session that was open during an update may still call `trim`), `trim_output.py` is only the trimmer for `run.py`. `run_wrapper` (`true` or an object with the limits) switches `run.py` on. It is set by hand; setup does not offer it. An old `trim_output` that was on gets one line in `/navitok:setup`.
+- **3b, all local sessions:** `scripts/overlap.py` sums the tokens of every local session in each record's span (and in the gaps between records where the weekly % rose). `calibrate.update` attaches the sums to copies of the records; `history.jsonl` is not changed. `external.usage_pair` and `session_external` use them.
+- **3b, relative error:** `sigma_rel` replaces `sigma_err` in `calibration.json`. Formulas in ROADMAP §10.1.
+- **Checked on real data (copies, read only):** measured project spread 25% → 18%, confidence 0 (1.0.7 code) → 29. First start 1.5–2 s, then 4–8 ms. Numbers in `docs/data-sources.md`, "All local sessions in a time span".
+- **Checked end to end:** `run.sh start` in an isolated home with a fake parallel session: silent, right rate, no names in the file.
+- **Side effect here:** `calibrate.py update` ran once in this repository, so its own `.navitok/` (gitignored) already has `machine_tokens.json`. Harmless for the installed 1.0.7.
+- **Known limit, unchanged:** two overlapping sessions of the same project both see the same external usage, so the weekly profile counts it twice.
+- Tests: 397 run, 1 skipped (pty on Windows).
 
 ## Previous sprint: Sprint 2 of the field-report fixes (measure only), done
 
