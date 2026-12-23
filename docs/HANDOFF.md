@@ -19,6 +19,8 @@
 - **Checked end to end:** `run.sh start` in an isolated home with a fake parallel session: silent, right rate, no names in the file.
 - **Side effect here:** `calibrate.py update` ran once in this repository, so its own `.navitok/` (gitignored) already has `machine_tokens.json`. Harmless for the installed 1.0.7.
 - **Known limit, unchanged:** two overlapping sessions of the same project both see the same external usage, so the weekly profile counts it twice.
+- **Cost:** 35 → 45% session, 75 → 77% weekly (estimate 4–9%), an upper bound with parallel sessions; this session was about 45% of the weighted local tokens.
+- **Seen, not fixed:** `usage_read.transcript_tokens` says it accepts datetimes for `since`/`until`, but `parse_ts` returns `None` for them, so the filter is silently off. The plugin only passes strings and numbers there.
 - Tests: 403 run, 1 skipped (pty on Windows).
 
 ## Previous sprint: Sprint 2 of the field-report fixes (measure only), done
