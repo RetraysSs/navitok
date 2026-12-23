@@ -3,7 +3,7 @@
   doctor.py check [--project-dir DIR] [--json]
       One table of everything navitok can use: Python, a POSIX shell (Git Bash
       on Windows, `sh -c 'echo ok'` is the only command it runs), the project's .navitok/
-      state, the account usage source, the statusline, output trimming,
+      state, the account usage source, the statusline,
       Superpowers and Graphify, and recording health (1.0.4: last recorded
       session, sessions with/without token data, snapshot age, new hook errors
       from ~/.navitok/errors.log). Each row: ✅ / ❌, why it helps, and the command
@@ -11,7 +11,7 @@
       only that shell probe, installs nothing, changes nothing. Its one write
       is ~/.navitok/errors.seen, which marks the listed hook errors as seen.
 
-  doctor.py wizard [--plan P] [--mode strict|flex] [--trim on|off]
+  doctor.py wizard [--plan P] [--mode strict|flex]
                    [--statusline on|off] [--project-dir DIR]
       Write the user's answers to .navitok/config.json (only the keys given;
       the rest is kept). It never edits Claude Code's settings: for the
@@ -53,9 +53,14 @@ SUPERPOWERS_INSTALL = ["$ /plugin install superpowers@claude-plugins-official",
 GRAPHIFY_INSTALL = ["$ uv tool install graphifyy", "or: pipx install graphifyy"]
 GRAPHIFY_BUILD = ["$ graphify update .", "builds the graph from the code (AST only, no model calls)"]
 
-TRIM_PATHS = ("two paths: the PostToolUse hook trims long output of commands that succeed; "
-              "tests and builds go through `scripts/run.py -- CMD ...`, because Claude Code "
-              "gives no PostToolUse to commands that exit non-zero")
+OLD_TRIMMING = ("`trim_output` in config.json is no longer used and can be deleted (1.0.8 removed the "
+                "trimming hook); for tests and builds, see `run_wrapper` in the README")
+
+
+def _old_trimming(cfg):
+    """True when the old trimming setting asked for something (1.0.8)."""
+    opt = cfg.get("trim_output")
+    return opt is True or isinstance(opt, dict)
 
 
 def _q(path):
@@ -136,6 +141,8 @@ def check_project(project_dir):
         cfg = _read_json(nav / "config.json")
         if cfg:
             detail += f" (plan {cfg.get('plan', '?')}, mode {cfg.get('mode', '?')})"
+            if _old_trimming(cfg):
+                detail += "; " + OLD_TRIMMING
     fix = []
     if not have["config.json"]:
         fix.append("answer the /navitok:setup wizard (writes .navitok/config.json)")
@@ -195,16 +202,6 @@ def check_statusline(project_dir, home):
     return _row("statusline", "Statusline", state == "navitok", detail,
                 "shows session left and fit at zero tokens, and saves the fresh usage snapshot "
                 "the fit check prefers", fix)
-
-
-def check_trimming(project_dir):
-    cfg = _read_json(Path(project_dir) / ".navitok" / "config.json") or {}
-    opt = cfg.get("trim_output")
-    on = opt is True or (isinstance(opt, dict) and opt.get("enabled") is True)
-    return _row("trimming", "Output trimming", on, ("on: " if on else "off (default): ") + TRIM_PATHS,
-                "keeps long test and build output out of the context; the full output is saved "
-                "to .navitok/logs/",
-                [f"$ {_script('doctor.py')} wizard --trim on"])
 
 
 def check_superpowers(project_dir, home):
@@ -296,7 +293,7 @@ def run_checks(project_dir=".", home=None, which=shutil.which, run_sh=_run_sh, n
     home = home or os.path.expanduser("~")
     return [check_python(), check_shell(which, run_sh), check_project(project_dir), check_usage(project_dir, home),
             check_recording(project_dir, home, nav_home),
-            check_statusline(project_dir, home), check_trimming(project_dir),
+            check_statusline(project_dir, home),
             check_superpowers(project_dir, home), check_graphify(project_dir, which)]
 
 
@@ -322,22 +319,19 @@ def render(rows):
 
 # --- wizard ------------------------------------------------------------------------
 
-def wizard(project_dir=".", plan=None, mode=None, trim=None, statusline_on=None, home=None):
+def wizard(project_dir=".", plan=None, mode=None, statusline_on=None, home=None):
     """Write the given answers to config.json. Returns the lines to show."""
     home = home or os.path.expanduser("~")
     cfg = planmod.write_config(project_dir, plan=plan, mode=mode)
     path = Path(project_dir) / ".navitok" / "config.json"
     data = _read_json(path) or {}
-    if trim is not None:
-        cur = data.get("trim_output")
-        data["trim_output"] = dict(cur, enabled=trim) if isinstance(cur, dict) else trim
     if statusline_on is not None:
         data["statusline"] = statusline_on
     planmod._write_json(path, data)
     lines = [f"Wrote {path}: plan {cfg['plan']}, mode {cfg['mode']}, "
-             f"trimming {'on' if _trim_on(data) else 'off'}, statusline {'wanted' if data.get('statusline') else 'not wanted'}."]
-    if _trim_on(data):
-        lines.append("Trimming has " + TRIM_PATHS + ". Full output is kept in .navitok/logs/.")
+             f"statusline {'wanted' if data.get('statusline') else 'not wanted'}."]
+    if _old_trimming(data):
+        lines.append(f"Note: {OLD_TRIMMING}.")
     if data.get("statusline"):
         state, _ = statusline_state(project_dir, home)
         if state == "navitok":
@@ -348,11 +342,6 @@ def wizard(project_dir=".", plan=None, mode=None, trim=None, statusline_on=None,
             lines.append("Statusline: this change is proposed, not made:")
             lines.append(msg)
     return lines
-
-
-def _trim_on(data):
-    opt = data.get("trim_output")
-    return opt is True or (isinstance(opt, dict) and opt.get("enabled") is True)
 
 
 def _onoff(v):
@@ -374,7 +363,6 @@ def main(argv=None):
     w = sub.add_parser("wizard")
     w.add_argument("--plan")
     w.add_argument("--mode", choices=planmod.MODES)
-    w.add_argument("--trim", type=_onoff)
     w.add_argument("--statusline", type=_onoff)
     for p in (c, w):
         p.add_argument("--project-dir", default=".")
@@ -386,7 +374,7 @@ def main(argv=None):
             import errlog
             errlog.mark_seen()  # the only write: the errors shown are now seen (1.0.4)
             return 0
-        print("\n".join(wizard(args.project_dir, args.plan, args.mode, args.trim, args.statusline)))
+        print("\n".join(wizard(args.project_dir, args.plan, args.mode, args.statusline)))
         return 0
     except (OSError, planmod.PlanError, estimate.EstimateError) as exc:
         print(f"doctor: {exc}", file=sys.stderr)

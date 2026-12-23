@@ -10,9 +10,8 @@ For `/navitok:setup`, or when the user asks what navitok can use:
 2. If `.navitok/config.json` is missing, or the user wants to change it, ask the wizard questions in one go, and offer these choices:
    - **plan:** `pro`, `max5x`, `max20x` or `api`;
    - **mode:** `strict` (never start a release that does not fit) or `flex`;
-   - **statusline:** wanted or not. It shows session left at zero tokens and gives the fit check its fresh usage reading. An existing statusline is wrapped, never replaced;
-   - **output trimming:** on or off (off by default). Explain both paths: the hook trims long output of commands that **succeed**, with nothing to do; tests and builds must go through `scripts/run.py -- CMD ...`, because Claude Code does not run `PostToolUse` for commands that exit non-zero. The full output is kept in `.navitok/logs/`.
-3. Run `doctor.py wizard --plan <plan> --mode <mode> --statusline on|off --trim on|off` with the answers, and show its output. It writes only `.navitok/config.json`.
+   - **statusline:** wanted or not. It shows session left at zero tokens and gives the fit check its fresh usage reading. An existing statusline is wrapped, never replaced.
+3. Run `doctor.py wizard --plan <plan> --mode <mode> --statusline on|off` with the answers, and show its output. It writes only `.navitok/config.json`.
 4. **Never install or configure anything yourself.** The table and the wizard show commands: plugin installs, `uv tool install graphifyy`, `statusline.py setup --apply`. Run one only after the user explicitly approves that command, and show what it will change first (for the statusline, the `setup` output without `--apply`).
 5. Run `doctor.py check` again at the end, and suggest `/navitok:plan` if there is no plan yet.
 

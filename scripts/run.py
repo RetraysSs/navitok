@@ -1,22 +1,21 @@
 """navitok command wrapper (v0.12.1): run a command and trim its long output.
 
-The PostToolUse trimming hook only sees commands that succeed: Claude Code fires
-PostToolUseFailure for a Bash command that exits non-zero, and that event cannot
-replace the output. Failing tests and builds are exactly the output worth
-trimming, so this wrapper runs the command itself:
+For tests and builds, whose long output is worth trimming most when they fail.
+(A PostToolUse hook could not do this: Claude Code fires PostToolUseFailure for
+a Bash command that exits non-zero, and that event cannot replace the output.)
 
   python scripts/run.py [--max-lines N] -- CMD [ARG ...]   run CMD with ARGs (no shell)
   python scripts/run.py [--max-lines N] -- "CMD | ..."     one argument: run it in the shell
 
 It waits for the command, then prints its stdout and stderr, each trimmed with
-the same trimmer as the hook (`trim_output.trim_text`) when longer than
-`max_lines`. If anything was trimmed, the full output goes to
+`trim_output.trim_text` when longer than `max_lines`. If anything was trimmed, the full output goes to
 `.navitok/logs/` and a marker line names that log. The exit code is the
 command's own (127 if it could not be started).
 
-Calling the wrapper is an explicit choice, so it trims whether or not
-`trim_output` is on; overrides in `.navitok/config.json` (`max_lines`, `head`,
-`tail`, `context`, `keep_logs`) are used when present. The project folder is
+`run_wrapper` in `.navitok/config.json` (off by default) tells Claude to use the
+wrapper: `true`, or an object with overrides (`max_lines`, `head`, `tail`,
+`context`, `keep_logs`). Calling it is an explicit choice, so it always trims.
+The old `trim_output` setting is ignored since 1.0.8. The project folder is
 `$CLAUDE_PROJECT_DIR`, else the current directory. No hook is involved, so it
 cannot race other hooks (e.g. Graphify's) and there is no rewritten call for auto
 mode to deny. Stdlib only.
@@ -38,11 +37,11 @@ USAGE = "usage: run.py [--max-lines N] -- CMD [ARG ...]"
 
 
 def options(project_dir, max_lines=None):
-    """Trim settings: DEFAULTS, then config.json overrides (even when the hook is off)."""
+    """Trim settings: DEFAULTS, then the `run_wrapper` overrides in config.json."""
     opt = dict(trim_output.DEFAULTS)
     try:
         cfg = json.loads((Path(project_dir) / ".navitok" / "config.json").read_text(encoding="utf-8"))
-        raw = cfg.get("trim_output") if isinstance(cfg, dict) else None
+        raw = cfg.get("run_wrapper") if isinstance(cfg, dict) else None
     except (OSError, ValueError):
         raw = None
     if isinstance(raw, dict):

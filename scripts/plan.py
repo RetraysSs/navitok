@@ -27,7 +27,7 @@ SCHEMA = 1
 MODES = ("strict", "flex")
 STATUSES = ("todo", "doing", "done", "skipped")
 CONFIG_DEFAULTS = {"schema": SCHEMA, "plan": "pro", "mode": "strict", "threshold_override": None,
-                   "statusline": False, "trim_output": False}
+                   "statusline": False}
 CALIBRATION_KEY = "calibration"  # attached by load_config from calibration.json
 TEMPLATE = Path(__file__).resolve().parent.parent / "skills" / "navitok" / "references" / "roadmap-template.md"
 

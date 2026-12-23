@@ -163,7 +163,7 @@ Files navitok creates inside a **user's** project (suggest gitignoring all but `
 ├── history.jsonl    # per-session/per-task records (learning data)
 ├── ROADMAP.md       # human-readable view of plan + schedule
 ├── HANDOFF.md       # "where we left off"
-└── logs/            # full outputs saved by the trimming hook
+└── logs/            # full outputs saved by scripts/run.py
 ```
 
 ---
@@ -498,6 +498,8 @@ If a sprint spans more than one session, record each session separately.
 **Accept (live):** a failing 300-line command through `run.py` in `claude -p --plugin-dir .` reaches Claude trimmed, with the error lines and the real exit code.
 **Commit:** `fix(trim): run.py wrapper for failing commands (v0.12.1)`
 
+**1.0.8:** the `PostToolUse` hook was removed after measuring real use (§8, Sprint 3a). `run.py` is the only path left.
+
 ---
 
 ### v0.13 — `/navitok:setup` (doctor) `S`
@@ -603,13 +605,13 @@ If a sprint spans more than one session, record each session separately.
 - [X] **d. Model and effort:** which documented source gives the model and effort per turn or per session (statusline JSON, transcript, settings). How often they changed in existing records, and whether those sessions deviate more
 
 **Sprint 3a — Remove the trimming hook `S`** (decided by the maintainer on 2026-12-23 from the Sprint 2 tables)
-- [ ] Remove the `PostToolUse` trimming hook: the entry in `hooks/hooks.json`, `run.sh trim` with its fast off path, the hook code in `trim_output.py`, and their tests. The trimmer itself stays, because `run.py` uses it
-- [ ] `scripts/run.py` is the only trimming path: opt-in, for tests and builds
-- [ ] `/navitok:setup` no longer offers trimming (doctor row, wizard question, `--trim`)
-- [ ] Old `trim_output` settings in `.navitok/config.json` are ignored, with a one-line note
-- [ ] Update the README (Output trimming section), `SKILL.md`, `references/trimming.md`, `references/setup.md` and `docs/data-sources.md`
-- [ ] README FAQ "Why does `/usage` attribute so much to navitok?" with the measured answer
-- To settle first: today `trim_output` is what tells Claude to use `run.py`, and it also holds the overrides (`max_lines`, `head`, `tail`, ...). Once it is ignored, something else must switch `run.py` on, and the overrides need a home. `run.py` was never called in the measured project, so its rule needs a second look anyway
+- [X] Remove the `PostToolUse` trimming hook: the entry in `hooks/hooks.json`, `run.sh trim` with its fast off path, the hook code in `trim_output.py`, and their tests. The trimmer itself stays, because `run.py` uses it
+- [X] `scripts/run.py` is the only trimming path: opt-in, for tests and builds
+- [X] `/navitok:setup` no longer offers trimming (doctor row, wizard question, `--trim`)
+- [X] Old `trim_output` settings in `.navitok/config.json` are ignored, with a one-line note
+- [X] Update the README (Output trimming section), `SKILL.md`, `references/trimming.md`, `references/setup.md` and `docs/data-sources.md`
+- [X] README FAQ "Why does `/usage` attribute so much to navitok?" with the measured answer
+- Settled: a new key, `run_wrapper` in `config.json` (off by default; `true` or an object with the overrides), tells Claude to use `run.py` for tests and builds. It is set by hand and documented in the README
 - FAQ numbers, to quote exactly: 98% was the peak over 24 hours on one small day, because Claude Code counts everything done while a skill is active. 12% is the share of **that day's plan run** that touched navitok's own scripts or files. Over all days, 8.7% was attributed to navitok, and 9.6% was in requests that only touch navitok
 
 **Sprint 3b — Overlapping sessions and relative error `S`** (decided by the maintainer on 2026-12-23)
@@ -865,7 +867,7 @@ When per-task actuals are unknown (manual source), set `actual_pct` to `null` an
   "mode": "strict",
   "threshold_override": null,
   "statusline": false,
-  "trim_output": false
+  "run_wrapper": false
 }
 ```
 

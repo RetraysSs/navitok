@@ -10,7 +10,7 @@ Scripts do all the numbers; you do the judgement. **Never write, guess or adjust
 Read a reference only when you need it (paths under `${CLAUDE_PLUGIN_ROOT}/skills/navitok/references/`):
 
 - `planning.md`: `/navitok:plan`, changing or replanning `plan.json`, Superpowers plans, Graphify graphs.
-- `trimming.md`: once per session, if `.navitok/config.json` has `trim_output` on.
+- `trimming.md`: before running tests or builds, once per session, if `.navitok/config.json` has `run_wrapper` on.
 - `setup.md`: `/navitok:setup`, the statusline, the terminal panel.
 
 ## While you work

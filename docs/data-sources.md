@@ -241,6 +241,8 @@ Graphify is a third-party tool (Graphify-Labs/graphify, Apache-2.0; PyPI package
 
 ## Trim hook overhead per Bash call (measured 2026-11-26, Windows 11, Git Bash `sh`, Python 3.14)
 
+> **Historical.** The hook was removed in 1.0.8 (see "Field-report measurements", part a), so this cost is gone, including the ~20 ms per Bash call while trimming was off.
+
 The hook stays registered for every Bash call, because editing `hooks.json` per user would break on plugin updates. So the off path has to be cheap.
 
 | Case | Before (v0.13) | After (v1.0) |
@@ -358,7 +360,8 @@ Read only, from one real user project (two git worktrees, often open at the same
 1. 139 of 163 trimmed outputs (85%) were deliberate reads. Two were plain test or build runs.
 2. Trimming reads saved nothing: break-even at best, a loss at worst. Claude rarely opened the log (6%); it read the same file again in smaller slices.
 3. Whether trimming test and build output pays off is not measured (n=2). `scripts/run.py`, the path for failing tests, was never called in this project.
-4. Limits: trimmed outputs are longer than the control's, so some extra re-reading is normal. Removed size is estimated from line counts (3% off against 40 kept logs), at 3.5 characters per token.
+4. **Decision (1.0.8):** the hook is removed. `run.py` stays, opt-in, for tests and builds only.
+5. Limits: trimmed outputs are longer than the control's, so some extra re-reading is normal. Removed size is estimated from line counts (3% off against 40 kept logs), at 3.5 characters per token.
 
 ### b. Why `/usage` can attribute most usage to navitok
 
@@ -408,6 +411,8 @@ Account % per million weighted tokens, for the 11 records with a rise of 5 point
 2. Changes between sessions matter more. Counting all sessions, Opus 5.5 used 9.3% per million weighted tokens (n=8) and Opus 5.6 6.1% (n=5). Small samples, and the effort changed at the same time (high → xhigh). `pct_per_token` mixes both models today.
 
 ## Output trimming hook (checked 2026-11-26, https://code.claude.com/docs/en/hooks)
+
+> **Historical.** navitok has had no `PostToolUse` hook since 1.0.8. `scripts/run.py` is the only trimming path. It is switched on by `run_wrapper` in `.navitok/config.json`, and the old `trim_output` setting is ignored. The findings below still hold for Claude Code.
 
 - **`PostToolUse` → `hookSpecificOutput.updatedToolOutput`:** "Replaces the tool's output with the provided value before it is sent to Claude." It works for built-in tools; `updatedMCPToolOutput` is for MCP tools only. It "only changes what Claude sees": the command has already run.
 - **Bash `tool_response`:** "an object with `stdout`, `stderr`, `interrupted`, and `isImage` fields". navitok returns the same object with only `stdout`/`stderr` trimmed. **Verified live on 2026-11-26** (Claude Code 2.1.332, `claude -p --plugin-dir .`, debug log: `PostToolUse:Bash ... replaced tool output`): Claude received the marker line and the trimmed copy of a 303-line exit-0 command.

@@ -70,7 +70,7 @@ class Log(unittest.TestCase):
     def test_trimmed_when_large(self):
         big = "x" * 2000
         for i in range(200):
-            errlog.record("trim", RuntimeError(big), now=NOW + timedelta(seconds=i))
+            errlog.record("prompt", RuntimeError(big), now=NOW + timedelta(seconds=i))
         self.assertLessEqual(len(errlog.entries()), errlog.KEEP_LINES)
         self.assertLess(errlog.log_path().stat().st_size, errlog.MAX_BYTES + 4096)
 
@@ -93,12 +93,6 @@ class Hooks(unittest.TestCase):
         self.run_hook("handoff.py", "hook")
         sources = {ln.split()[1] for ln in errlog.entries()}
         self.assertEqual(sources, {"[start]", "[prompt]", "[calibrate]", "[handoff]"})
-
-    def test_trim_logs(self):
-        import trim_output
-        with unittest.mock.patch.object(trim_output, "handle", side_effect=RuntimeError("boom")):
-            self.assertEqual(trim_output.hook_main(stdin=json.dumps({"cwd": "C:\\Ü"}).encode("utf-8")), 0)
-        self.assertIn(f"[trim] v{errlog.version()} C:/Ü: RuntimeError: boom", errlog.entries()[-1])
 
 
 class Visible(unittest.TestCase):

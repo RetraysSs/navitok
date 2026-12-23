@@ -1,61 +1,31 @@
-"""navitok output trimming (v0.12): keep long Bash output from bloating the context.
+"""navitok output trimming: the trimmer behind `scripts/run.py`.
 
-A PostToolUse hook (matcher: Bash). When `.navitok/config.json` has
-`trim_output` enabled and a command printed more than `max_lines` lines, the
-hook saves the full output to `.navitok/logs/` and replaces what Claude sees
-(`hookSpecificOutput.updatedToolOutput`) with a trimmed copy:
+For output longer than `max_lines`, `trim_text` keeps:
 
   - the first `head` lines (the command's own header),
   - every error-looking line, with `context` lines after it, and whole
     Python tracebacks,
   - the last `tail` lines (summaries such as "Ran 244 tests ... FAILED"),
-  - repeated lines collapsed to one plus a count,
-  - a marker line naming the full log.
+  - repeated lines collapsed to one plus a count.
 
-PostToolUse never changes the command itself, so it cannot conflict with
-another PreToolUse hook that rewrites or inspects it (e.g. Graphify's).
+`save_log` writes the full output to `.navitok/logs/`, and `marked` adds the
+line that names it.
 
-Limit (verified live, v0.12.1): Claude Code fires PostToolUse only for calls
-that succeed. A Bash command that exits non-zero fires PostToolUseFailure,
-which cannot replace the output, so failing output is never trimmed here.
-For tests and builds use `scripts/run.py`, which runs the command itself.
+Until 1.0.7 a PostToolUse hook also trimmed every long Bash output. Measured on
+real use, 85% of what it trimmed were deliberate reads (`cat`, `git diff`),
+where it saved nothing (docs/data-sources.md), so 1.0.8 removed it.
 
-Off by default. Silent unless it trimmed something. Never blocks: any error
-leaves the output untouched. Stdlib only, local files only.
+Stdlib only, local files only.
 
-  trim_output.py hook                  PostToolUse hook (stdin JSON)
   trim_output.py file PATH [--max-lines N]   trim a text file to stdout (manual check)
 """
 
 from __future__ import annotations
 
-import json
-import os
+import re
 import sys
-
-
-def _hook_fast_exit():
-    """Hook mode only, before the heavier imports below: read stdin, and exit 0
-    at once when the payload's project has trimming off. Returns the raw stdin
-    when trimming may be on (hook_main then reuses it)."""
-    try:
-        raw = sys.stdin.buffer.read()
-        payload = json.loads(raw.decode("utf-8-sig", errors="replace") or "{}")
-        with open(os.path.join(payload.get("cwd") or ".", ".navitok", "config.json"),
-                  encoding="utf-8") as fh:
-            opt = json.load(fh).get("trim_output")
-    except Exception:
-        sys.exit(0)  # no payload, no config or unreadable: off, the output stays
-    if opt is True or (isinstance(opt, dict) and opt.get("enabled") is True):
-        return raw
-    sys.exit(0)
-
-
-_HOOK_RAW = _hook_fast_exit() if __name__ == "__main__" and sys.argv[1:2] == ["hook"] else None
-
-import re  # noqa: E402
-from datetime import datetime, timezone  # noqa: E402
-from pathlib import Path  # noqa: E402
+from datetime import datetime, timezone
+from pathlib import Path
 
 DEFAULTS = {"max_lines": 120, "head": 10, "tail": 40, "context": 3, "keep_logs": 20}
 LOG_DIR = "logs"
@@ -64,28 +34,6 @@ ERROR = re.compile(
     r"cannot|could not|unable to|segmentation fault|exit code [1-9]|\bE\s{2,}|^E\s)",
     re.I)
 _NUM = re.compile(r"\d+")
-
-
-# --- config --------------------------------------------------------------------
-
-def settings(project_dir):
-    """Trim settings from .navitok/config.json, or None when trimming is off.
-    `trim_output` may be true/false or an object with `enabled` and overrides."""
-    try:
-        cfg = json.loads((Path(project_dir) / ".navitok" / "config.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    opt = cfg.get("trim_output") if isinstance(cfg, dict) else None
-    if opt is True:
-        return dict(DEFAULTS)
-    if isinstance(opt, dict) and opt.get("enabled") is True:
-        out = dict(DEFAULTS)
-        for k in DEFAULTS:
-            v = opt.get(k)
-            if isinstance(v, int) and not isinstance(v, bool) and v >= 0:
-                out[k] = v
-        return out
-    return None
 
 
 # --- trimming (pure) ------------------------------------------------------------
@@ -153,11 +101,10 @@ def trim_text(text, opt):
     return "\n".join(out), len((text or "").splitlines()), len(out)
 
 
-# --- hook --------------------------------------------------------------------------
+# --- full log and marker ------------------------------------------------------------
 
 def save_log(project_dir, cmd, stdout, stderr, opt, tag="bash", now=None):
-    """Write the full output to .navitok/logs/ and rotate old logs. Returns the path.
-    Shared by the hook and scripts/run.py."""
+    """Write the full output to .navitok/logs/ and rotate old logs. Returns the path."""
     now = now or datetime.now(timezone.utc)
     logs = Path(project_dir) / ".navitok" / LOG_DIR
     logs.mkdir(parents=True, exist_ok=True)
@@ -186,56 +133,8 @@ def marked(key, res, opt, shown):
             f"{opt['tail']} lines kept; full output: {shown}]\n{text}")
 
 
-def _save_log(project_dir, payload, response, opt, now=None):
-    cmd = (payload.get("tool_input") or {}).get("command", "")
-    return save_log(project_dir, cmd, response.get("stdout"), response.get("stderr"), opt,
-                    payload.get("tool_use_id") or "bash", now)
-
-
-def handle(payload, now=None):
-    """Return the hook's JSON output (dict), or None to stay silent."""
-    if payload.get("hook_event_name") not in (None, "PostToolUse") or payload.get("tool_name") != "Bash":
-        return None
-    response = payload.get("tool_response")
-    if not isinstance(response, dict):
-        return None
-    project = payload.get("cwd") or "."
-    opt = settings(project)
-    if not opt:
-        return None
-    trimmed = {k: trim_text(response.get(k), opt) for k in ("stdout", "stderr")}
-    if not any(trimmed.values()):
-        return None
-    log = _save_log(project, payload, response, opt, now)
-    shown = shown_path(log, project)
-    new = dict(response)
-    for key, res in trimmed.items():
-        if res:
-            new[key] = marked(key, res, opt, shown)
-    return {"hookSpecificOutput": {"hookEventName": "PostToolUse", "updatedToolOutput": new}}
-
-
-def hook_main(stdin=None):
-    payload = {}
-    try:
-        raw = (stdin if stdin is not None else
-               sys.stdin.buffer.read() if hasattr(sys.stdin, "buffer") else sys.stdin.read().encode("utf-8"))
-        if isinstance(raw, str):
-            raw = raw.encode("utf-8")
-        payload = json.loads(raw.decode("utf-8-sig", errors="replace") or "{}")
-        out = handle(payload)
-        if out:
-            sys.stdout.buffer.write(json.dumps(out, ensure_ascii=False).encode("utf-8"))
-    except Exception as exc:  # the original output stays; log it for /navitok:setup (1.0.4)
-        import errlog
-        errlog.record("trim", exc, payload.get("cwd") if isinstance(payload, dict) else None)
-    return 0
-
-
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    if argv[:1] == ["hook"]:
-        return hook_main(_HOOK_RAW)
     if argv[:1] == ["file"] and len(argv) >= 2:
         if hasattr(sys.stdout, "reconfigure"):
             sys.stdout.reconfigure(encoding="utf-8")
@@ -245,7 +144,7 @@ def main(argv=None):
         res = trim_text(Path(argv[1]).read_text(encoding="utf-8", errors="replace"), opt)
         print(res[0] if res else Path(argv[1]).read_text(encoding="utf-8", errors="replace"))
         return 0
-    print(__doc__.strip().splitlines()[-2:][0], file=sys.stderr)
+    print(__doc__.strip().splitlines()[-1].strip(), file=sys.stderr)
     return 2
 
 

@@ -204,5 +204,13 @@ class WriteJson(unittest.TestCase):
             self.assertFalse(path.with_suffix(".json.tmp").exists())
 
 
+class Config(unittest.TestCase):
+    def test_new_config_has_no_trimming_setting(self):
+        with tempfile.TemporaryDirectory() as t:
+            planmod.write_config(t, plan="pro", mode="strict")
+            text = (Path(t) / ".navitok" / "config.json").read_text(encoding="utf-8")
+        self.assertNotIn("trim_output", text)
+
+
 if __name__ == "__main__":
     unittest.main()

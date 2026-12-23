@@ -66,7 +66,7 @@ Read this before you rely on navitok.
 /navitok:setup
 ```
 
-A table of what navitok can use, with ✅ / ❌ and the command for each gap. Then a short wizard asks for your plan, mode, statusline and trimming preference.
+A table of what navitok can use, with ✅ / ❌ and the command for each gap. Then a short wizard asks for your plan, mode and statusline preference.
 
 ```text
 /navitok:plan a small command-line todo app with due dates and tag filters
@@ -91,14 +91,14 @@ Full sample roadmaps for Pro (strict) and Max 5x (flex) are in [`examples/`](exa
 
 | Command | What it does |
 |---|---|
-| `/navitok:setup` | Doctor table (Python, POSIX shell / Git Bash, project state, usage source, statusline, trimming, Superpowers, Graphify) and first-run wizard. Installs and changes nothing without your approval. |
+| `/navitok:setup` | Doctor table (Python, POSIX shell / Git Bash, project state, usage source, statusline, Superpowers, Graphify) and first-run wizard. Installs and changes nothing without your approval. |
 | `/navitok:plan [description]` | Plans the project into releases that each fit one session. |
 | `/navitok:status` | Session left, threshold, confidence, external usage this week, next release. |
 | `/navitok:checkpoint [note]` | Stops at a clean point, commits and writes a handoff. |
 
 ## First run: `/navitok:setup`
 
-`/navitok:setup` shows one table of what navitok can use: Python, the project's `.navitok/` state, which account-usage source is active, the statusline, output trimming, and whether Superpowers and Graphify are there. Each gap comes with why it helps and the command that would fix it. A short wizard then asks for your plan, mode, statusline and trimming preference and writes `.navitok/config.json`. Nothing is installed or changed without your approval. The statusline change is shown first and applied only if you say yes. The same table: `python scripts/doctor.py check`.
+`/navitok:setup` shows one table of what navitok can use: Python, the project's `.navitok/` state, which account-usage source is active, the statusline, and whether Superpowers and Graphify are there. Each gap comes with why it helps and the command that would fix it. A short wizard then asks for your plan, mode and statusline preference and writes `.navitok/config.json`. Nothing is installed or changed without your approval. The statusline change is shown first and applied only if you say yes. The same table: `python scripts/doctor.py check`.
 
 ## Statusline
 
@@ -168,11 +168,19 @@ python3 <plugin>/scripts/integrations/graphify.py apply        # scope plan.json
 python3 <plugin>/scripts/integrations/graphify.py map [--apply]
 ```
 
-## Output trimming (optional)
+## Output trimming for tests and builds (optional)
 
-Long test and build output can fill the context quickly. With `"trim_output": true` in `.navitok/config.json`, a `PostToolUse` hook gives Claude a trimmed copy of long Bash output (errors, tracebacks and the last lines kept, repeats collapsed) and saves the full output to `.navitok/logs/`. It is off by default, never changes the command, and works alongside other hooks such as Graphify's. While it is off, it costs about 20 ms per Bash call and starts no Python.
+Long test and build output can fill the context quickly. `python scripts/run.py -- CMD ...` runs a command and prints a trimmed copy of its output: errors, tracebacks and the last lines are kept, repeats are collapsed. The full output is saved to `.navitok/logs/`, and the exit code is the command's own.
 
-The hook only sees commands that succeed: Claude Code does not run `PostToolUse` for a command that exits non-zero. For tests and builds, navitok's skill therefore tells Claude to use the wrapper `python scripts/run.py -- CMD ...`. It trims the same way, saves the full log and exits with the command's real exit code.
+It is off by default. To have Claude run tests and builds through it, add this to `.navitok/config.json`:
+
+```json
+"run_wrapper": true
+```
+
+Use an object instead of `true` to change the limits: `{"max_lines": 120, "head": 10, "tail": 40, "context": 3, "keep_logs": 20}`.
+
+Until 1.0.7 a hook trimmed the output of every Bash command. In real use, 85% of what it trimmed was output Claude had asked to read, such as `cat` or `git diff`, and Claude then read the missing lines again. That saved nothing, so 1.0.8 removed the hook. The old `trim_output` setting is ignored, and `/navitok:setup` says so if you had it on. Whether trimming test and build output pays off is not measured yet.
 
 ## How estimates work
 
@@ -187,6 +195,13 @@ The hook only sees commands that succeed: Claude Code does not run `PostToolUse`
 **Does navitok send my data anywhere?** No. Its scripts read and write local files only (`.navitok/` in your project) and make no network calls. The hooks and the statusline cost zero tokens.
 
 **Does it see what I do on claude.ai or another machine?** Only through the account-wide session and weekly % that Claude Code reports (the statusline) or that you read from `/usage`. That usage shows up as external and is never treated as an estimation error.
+
+**Why does `/usage` attribute so much to navitok?** Claude Code counts everything Claude does while a skill is active, including the work itself. `/navitok:plan` keeps the navitok skill active while Claude plans your project, so that whole run is listed under navitok. We measured this in one real project:
+
+- **The peak was 98% of 24 hours**, on a small day that was almost only one plan run and one checkpoint run. Only 12% of that plan run's tokens were in requests that touched navitok's own scripts or files.
+- **Over all days, 8.7% was attributed to navitok**, and 9.6% was in requests that only touch navitok. So its own cost is real, but usually far below a single day's peak.
+
+The hooks and the statusline add no model calls. Details are in [`docs/data-sources.md`](docs/data-sources.md) (Sprint 2, part b).
 
 **Do I need Superpowers or Graphify?** No. navitok works without both. They add plan import and file-level scoping.
 

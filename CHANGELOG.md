@@ -3,6 +3,21 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Removed
+
+- **The output trimming hook.** It trimmed every long Bash output, and in real use 85% of what it trimmed was output Claude had asked to read, so Claude read the missing lines again and nothing was saved. The `PostToolUse` hook and its ~20 ms per Bash call are gone. `/navitok:setup` no longer offers trimming.
+
+### Changed
+
+- **`scripts/run.py` is the only trimming path, for tests and builds.** It is off by default. `"run_wrapper": true` in `.navitok/config.json` tells Claude to use it, or an object with the limits (`max_lines`, `head`, `tail`, `context`, `keep_logs`).
+- The old `trim_output` setting is ignored. If it was on, `/navitok:setup` says so in one line. To keep changed limits, move them to `run_wrapper`.
+
+### Added
+
+- README FAQ: why `/usage` can attribute most of your usage to navitok, with measured numbers.
+
 ## [1.0.7] - 2026-12-23
 
 Hooks keep recording when a JSON file or payload is damaged, and an error line says where it came from.

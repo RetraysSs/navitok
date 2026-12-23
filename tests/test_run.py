@@ -99,14 +99,18 @@ class RunTest(unittest.TestCase):
         self.assertNotIn("[navitok:", r.stdout.decode("utf-8"))
         nav = self.dir / ".navitok"
         nav.mkdir(exist_ok=True)
-        # the hook may be off; the wrapper still uses the overrides
-        (nav / "config.json").write_text(json.dumps({"trim_output": {"enabled": False, "tail": 5}}),
-                                         encoding="utf-8")
+        (nav / "config.json").write_text(json.dumps({"run_wrapper": {"tail": 5, "head": -1}}), encoding="utf-8")
         opt = runmod.options(self.dir)
         self.assertEqual(opt["tail"], 5)
-        self.assertEqual(opt["max_lines"], 120)
+        self.assertEqual((opt["max_lines"], opt["head"]), (120, 10))
         r = self.call("--", sys.executable, str(self.gen(300, 1)))
         self.assertIn("last 5 lines kept", r.stdout.decode("utf-8"))
+
+    def test_old_trim_output_is_ignored(self):
+        nav = self.dir / ".navitok"
+        nav.mkdir()
+        (nav / "config.json").write_text(json.dumps({"trim_output": {"enabled": True, "tail": 5}}), encoding="utf-8")
+        self.assertEqual(runmod.options(self.dir), runmod.trim_output.DEFAULTS)
 
     def test_parse(self):
         self.assertEqual(runmod.parse(["--", "a", "b"]), (None, ["a", "b"]))
