@@ -1,6 +1,15 @@
 # Handoff
 
-## Last work: patch 1.0.7 (damaged JSON, error log), done; not pushed, not tagged
+## Last sprint: Sprint 2 of the field-report fixes (measure only), done; waiting for the maintainer's review
+
+- **Tables:** `docs/data-sources.md`, "Field-report measurements (Sprint 2, 2026-12-23)". No code changed. Not pushed.
+- **3a, supported:** stop trimming reads (85% of trimmed outputs, 80% read again, no saving). Open: with reads excluded almost nothing is left to trim in this project (2 of 163), so ask whether trimming stays a feature.
+- **3b, supported:** count all sessions on this machine for `pct_per_token` (spread 121% → 40%). It lifts confidence only 0 → 10; the confidence formula works in points, so long sessions dominate. Changing it is a maintainer decision.
+- **Sprint 5, weakly supported:** 1 of 55 sessions changed model or effort midway. A usage model per model (Opus 5.5 vs 5.6 differ by about a third) looks more useful than segments.
+- **Next candidate for overhead:** `handoff.py write` runs alone in its request (44 of 48).
+- **Dogfood:** the ledger records for 1.0.7 and Sprint 2 are not written yet; they wait for the maintainer's `/usage`. Boundary between the two: statusline 69% / 70% at 10:52 UTC, right after the 1.0.7 handoff commit. Start 67% / 70%. Estimates: 1.0.7 4.5–9%, Sprint 2 4–9.5%.
+
+## Previous work: patch 1.0.7 (damaged JSON, error log), done; not pushed, not tagged
 
 - **Commit:** `a6c892f fix: keep recording on damaged JSON, ... (v1.0.7)`. Tests: 379 run, 1 skipped (pty on Windows), 13 new. Version 1.0.7 in `plugin.json` and `marketplace.json`. Notes in `docs/releases/v1.0.7.md`.
 - **Root cause of `[stop] Invalid \escape: line 1 column 28`:** Claude's own smoke test at the end of Sprint 1, `printf '{"session_id":"x","cwd":"%s",...}' "$TEMP" | sh hooks/run.sh stop`, without `NAVITOK_HOME`. Reproduced to the same column. No real `Stop` ran at 10:20:28Z on this machine (nearest: 10:18:55 in the parallel project, 10:20:57 here, both without errors), and Sprint 1's session is in `history.jsonl`. **No record was lost.** navitok has no hand-built JSON.
@@ -22,9 +31,8 @@
 
 ## Next
 
-0. Push and tag `v1.0.7` after approval. Then Sprint 2 (measure only).
+0. Push and tag `v1.0.7` after approval. Then the maintainer reviews the Sprint 2 tables and decides the scope of 3a and 3b.
 1. The maintainer publishes the GitHub release (`docs/releases/v1.0.6.md`) and updates the installed plugin.
-2. **Sprint 2 (measure only, items a–d), in a new session.** Ask for `/usage` first, then for the real project's path (read-only) for the trimming logs: this repo has no `.navitok/logs/`. Show the tables before any code change. For item d: this sprint's transcript has an `effort` value on assistant lines; check whether that is documented.
 
 ## Open: does a used-up limit fire `StopFailure`?
 

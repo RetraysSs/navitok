@@ -597,10 +597,10 @@ If a sprint spans more than one session, record each session separately.
 - [ ] Push and tag (needs approval)
 
 **Sprint 2 — Measure only `S`** (no code changes; the maintainer reviews the tables before Sprint 3; needs the real project's path, read-only)
-- [ ] **a. Trimming:** how often a trimmed output is followed by a read of the full log or a re-run, per command kind (tests/builds vs deliberate reads such as `cat`, `sed -n`, `head`, `grep`, `git diff/show/log`). Net tokens saved or lost per kind
-- [ ] **b. `/usage` attribution:** `/usage` once attributed ~96% of usage to navitok. Check in the official docs how it attributes usage to skills and plugins, then rerun `scripts/dev/measure_overhead.py` on sessions since 1.0.5 and compare with 1.0.5a: own overhead vs work done while it is loaded
-- [ ] **c. Confidence 0:** do the noisy records overlap in time with other Claude Code sessions on this machine, or with external usage? Deviation with and without overlapping sessions
-- [ ] **d. Model and effort:** which documented source gives the model and effort per turn or per session (statusline JSON, transcript, settings). How often they changed in existing records, and whether those sessions deviate more
+- [X] **a. Trimming:** how often a trimmed output is followed by a read of the full log or a re-run, per command kind (tests/builds vs deliberate reads such as `cat`, `sed -n`, `head`, `grep`, `git diff/show/log`). Net tokens saved or lost per kind
+- [X] **b. `/usage` attribution:** `/usage` once attributed ~96% of usage to navitok. Check in the official docs how it attributes usage to skills and plugins, then rerun `scripts/dev/measure_overhead.py` on sessions since 1.0.5 and compare with 1.0.5a: own overhead vs work done while it is loaded
+- [X] **c. Confidence 0:** do the noisy records overlap in time with other Claude Code sessions on this machine, or with external usage? Deviation with and without overlapping sessions
+- [X] **d. Model and effort:** which documented source gives the model and effort per turn or per session (statusline JSON, transcript, settings). How often they changed in existing records, and whether those sessions deviate more
 
 **Sprint 3a — Trimming `S`** (only what the numbers support)
 - [ ] Never trim deliberate read commands; trim only test, build and install output, and `run.py`

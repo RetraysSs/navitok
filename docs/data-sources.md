@@ -337,6 +337,76 @@ Findings:
 
 **Done in 1.0.5b:** `SKILL.md` 16.7 KB → 5.0 KB (references: `planning.md`, `trimming.md`, `setup.md`). The skill no longer runs a fit check. The prompt hook does it and costs ~5 ms more per prompt (median 91 → 96 ms on Windows, synthetic 3-release plan). The before/after token numbers need new sessions: rerun `measure_overhead.py` once a few sessions have run on 1.0.5.
 
+## Field-report measurements (Sprint 2, 2026-12-23)
+
+Read only, from one real user project (two git worktrees, often open at the same time) and the local transcripts of one user, Nov 24 to Dec 23. "Weighted tokens" use navitok's calibration weights (input 1, output 5, cache read 0.1, cache write 1.25). The analysis scripts were throwaway and are not in the repository.
+
+### a. Output trimming: what was trimmed, and was it read again?
+
+"Read again": within the next 6 requests Claude opened the full log or read the same file again. Control: untrimmed Bash outputs of 60–120 lines of the same kind. Net: tokens saved (kept out of every later request) minus the cost of the repeat reads; "excess only" charges just the part above the control group's average.
+
+| Kind of command | Trimmed | Lines (median) | Read again | Control | Net, all repeats | Net, excess only |
+|---|---|---|---|---|---|---|
+| File view (`cat`, `sed -n`, `head`) | 131 | 189 → 51 | 80% | 49% (n=140) | −3.16M | −0.05M |
+| Read plus another command | 19 | 150 → 51 | 79% | 32% (n=65) | −0.43M | −0.12M |
+| Search (`grep`, `ls`, `find`) | 7 | 165 → 51 | 86% | 72% (n=32) | −0.11M | +0.10M |
+| `git diff/show/log` | 1 | 154 → 51 | 1 of 1 | 2 of 6 | −0.05M | −0.02M |
+| Test or build plus a read | 3 | 132 → 53 | 3 of 3 | 14% (n=21) | −0.05M | −0.03M |
+| Test or build only | 2 | 193 → 88 | 0 of 2 | 0 of 2 | +0.01M | +0.01M |
+| **All** | **163** | 170 → 51 | **80%** | 43% (n=270) | **−3.79M** | **about −0.1M** |
+
+1. 139 of 163 trimmed outputs (85%) were deliberate reads. Two were plain test or build runs.
+2. Trimming reads saved nothing: break-even at best, a loss at worst. Claude rarely opened the log (6%); it read the same file again in smaller slices.
+3. Whether trimming test and build output pays off is not measured (n=2). `scripts/run.py`, the path for failing tests, was never called in this project.
+4. Limits: trimmed outputs are longer than the control's, so some extra re-reading is normal. Removed size is estimated from line counts (3% off against 40 kept logs), at 3.5 characters per token.
+
+### b. Why `/usage` can attribute most usage to navitok
+
+Documented (https://code.claude.com/docs/en/costs, "Plan usage breakdown"): the breakdown shows "recent usage attributed to skills, subagents, plugins, and individual MCP servers", for the last 24 hours or 7 days, "approximate and computed from local session history on this machine". For telemetry the docs define `skill.name` as "Skill active for the request" (monitoring-usage). Undocumented: transcript entries carry `attributionPlugin` and `attributionSkill` per request; the transcript format is internal to Claude Code.
+
+| | Share of weighted tokens |
+|---|---|
+| Highest 24-hour share attributed to navitok (2026-12-19, small day: 2.4M) | 98% |
+| Same, last 24 hours on 2026-12-23 | 3% |
+| Real project, all days: attributed to navitok | 8.7% |
+| Real project, all days: requests that only touch navitok's scripts or `.navitok/` | 9.6% |
+
+1. The attribution marks everything Claude does while a skill is active, usually until the end of that turn; 4 of 20 checkpoints that Claude started itself stayed active over later prompts. On 2026-12-19 one plan run of 49 requests and one checkpoint run of 57 made up almost the whole window. Only 12% of the plan run's tokens were in requests that touch navitok's own scripts or files.
+2. Own overhead since 1.0.5b (`measure_overhead.py`): fit checks fell from 1.7–7.1% of a session's tokens to 0.3% (2 checks in one session). The largest recurring item is now `handoff.py write`: 48 runs, 44 alone in their request, median 212k tokens re-read each.
+
+### c. Confidence 0 and overlapping sessions
+
+Account % per million weighted tokens, for the 11 records with a rise of 5 points or more:
+
+| Tokens counted | Median | Spread (CV) | Range |
+|---|---|---|---|
+| This session only (today) | 15.1 | 121% | 8.8–128 |
+| All sessions on this machine in the same time span | 8.4 | 40% | 5.8–19 |
+
+9 of the 11 overlapped other sessions by 32–92% of the tokens. Confidence with the same 7 task sessions:
+
+| Usage model | Error spread | Confidence |
+|---|---|---|
+| Today | 11.0 points | 0 |
+| All sessions counted | 7.2 points | 10 |
+
+1. Overlap is real and large, and counting all local sessions removes most of the noise in `pct_per_token`.
+2. It is not the main reason for confidence 0. Four of the seven task sessions had no overlap and were still off by −46% to +13%.
+3. The formula uses the error in points, so long sessions dominate: one session over three windows (estimate 93, actual 111) is only 19% off but counts as 17 points. The two newest sessions hold 70% of the weight. The relative error spread is 25%.
+4. One session is in the history of both worktrees. `.navitok/` is tracked in git there, which may be how it got copied (not checked further).
+
+### d. Model and effort
+
+| Source | Model | Effort | Status |
+|---|---|---|---|
+| Hook input (`Stop`, `PostToolUse`, ...) | `model`, since Claude Code 2.1.345 | `effort.level`, the level in use, including a skill's | documented |
+| Statusline JSON | `model.id` | `effort.level`, the session's setting | documented |
+| `PostModelSwitch` hook | `from_model`, `to_model` | — | documented |
+| Transcript, per request | `message.model` | `effort`, `perTurnEffort` | works today, internal format |
+
+1. Changes within a session are rare: 1 of 55 sessions (4,123 requests), and none in the real project. So deviation with and without a change cannot be compared.
+2. Changes between sessions matter more. Counting all sessions, Opus 5.5 used 9.3% per million weighted tokens (n=8) and Opus 5.6 6.1% (n=5). Small samples, and the effort changed at the same time (high → xhigh). `pct_per_token` mixes both models today.
+
 ## Output trimming hook (checked 2026-11-26, https://code.claude.com/docs/en/hooks)
 
 - **`PostToolUse` → `hookSpecificOutput.updatedToolOutput`:** "Replaces the tool's output with the provided value before it is sent to Claude." It works for built-in tools; `updatedMCPToolOutput` is for MCP tools only. It "only changes what Claude sees": the command has already run.
