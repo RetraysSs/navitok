@@ -129,7 +129,7 @@ class Frame(Base):
         text = "\n".join(self.frame())
         self.assertIn("?% used · stop at 90.0%", text)
         self.assertIn("external unknown", text)
-        self.assertIn("cold start (usage 0/5 · tasks 0/5)", text)
+        self.assertIn("cold start (tasks: waiting for usage 0/5)", text)
         self.assertIn("usage: none", text)
         self.assertIn("No plan yet", text)
         (self.nav / "plan.json").write_text("{broken", encoding="utf-8")

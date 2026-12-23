@@ -295,8 +295,11 @@ def counters(cal):
     """'usage model 2/5 · task estimates 0/5' (1.0.4): the two things calibration
     learns, each needing its own sessions. The usage model (% per token) needs
     sessions with token data and an account reading at both ends; task
-    estimates also need finished, estimated tasks and the usage model."""
+    estimates also need finished, estimated tasks and the usage model, so until
+    it has its sessions there is only one number to show (1.0.6)."""
     u = min(int(cal.get("n_usage") or 0), external.MIN_SESSIONS)
+    if u < external.MIN_SESSIONS:
+        return f"task estimates: waiting for the usage model {u}/{external.MIN_SESSIONS}"
     t = min(int(cal.get("n") or 0), MIN_N)
     return f"usage model {u}/{external.MIN_SESSIONS} · task estimates {t}/{MIN_N}"
 

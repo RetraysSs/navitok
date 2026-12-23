@@ -314,7 +314,7 @@ class Integration(unittest.TestCase):
 
     def test_status_text(self):
         cold = calibrate.status_text(self.root)
-        self.assertIn("cold start (usage model 0/5 · task estimates 0/5)", cold)
+        self.assertIn("cold start (task estimates: waiting for the usage model 0/5)", cold)
         self.assertIn("external usage unknown", cold)
         self.write_history(history(LOW))
         calibrate.update(self.root, NOW)

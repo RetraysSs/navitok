@@ -7,7 +7,8 @@
 #                           then the handoff summary:
 #                           its stdout goes to Claude's context, empty unless
 #                           .navitok/HANDOFF.md exists
-#   run.sh stop|end         session recorder, fully silent
+#   run.sh stop|end         session recorder, fully silent (stop: Stop, and
+#                           StopFailure when an API error ends the response)
 #   run.sh prompt           schedule engine (UserPromptSubmit): its stdout is the
 #                           Tier-1 line for Claude, usually empty
 #   run.sh trim             output trimming (PostToolUse, Bash): JSON on stdout

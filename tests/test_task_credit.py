@@ -16,6 +16,8 @@ import external  # noqa: E402
 import hook_session as hs  # noqa: E402
 import ledger  # noqa: E402
 
+HOOKS = json.loads((Path(hs.__file__).resolve().parent.parent / "hooks" / "hooks.json")
+                   .read_text(encoding="utf-8"))["hooks"]
 T0 = datetime(2026, 1, 1, 10, 0, tzinfo=timezone.utc)
 
 
@@ -121,6 +123,75 @@ class TaskCreditTest(unittest.TestCase):
         self.stop("s1", 3)
         self.start("s2", 60)
         self.assertEqual(self.credits(), [("s1", ["a"])])
+
+    # ---- the last response before the 5-hour window closes ----
+
+    def fire(self, event, sid, minute, **extra):
+        """Run the handler hooks.json wires to this event; none wired, none run."""
+        for group in HOOKS.get(event, []):
+            for hook in group["hooks"]:
+                handler = hs.HANDLERS[hook["command"].split()[-1]]
+                handler(self.payload(sid, hook_event_name=event, **extra), self.nav,
+                        now=at(minute), cache_path=self.no_cache)
+
+    def reading(self, minute, session, weekly, resets):
+        (self.nav / hs.SNAPSHOT_FILE).write_text(json.dumps({
+            "schema": 1, "captured_at": at(minute).timestamp(), "rate_limits": {
+                "five_hour": {"used_percentage": session, "resets_at": at(resets).timestamp()},
+                "seven_day": {"used_percentage": weekly, "resets_at": at(5000).timestamp()}}}),
+            encoding="utf-8")
+
+    def cut_off(self, sid, minute):
+        """The API error line Claude Code writes when a limit ends the response."""
+        self.count += 1
+        with open(self.transcript(sid), "a", encoding="utf-8") as f:
+            f.write(json.dumps({"type": "assistant", "timestamp": at(minute).isoformat(),
+                                "isApiErrorMessage": True, "error": "rate_limit", "message": {
+                                    "id": f"m{self.count}", "model": "<synthetic>",
+                                    "content": [{"type": "text", "text": "API Error: Rate limit reached"}],
+                                    "usage": {"input_tokens": 0, "output_tokens": 0}}}) + "\n")
+
+    def last_response_before_the_reset(self, event, **extra):
+        self.reading(200, 80, 40, resets=240)
+        self.start("s1", 200)
+        self.finish("s1", 210, "a")
+        self.reading(215, 85, 41, resets=240)
+        self.fire("Stop", "s1", 215)
+        self.finish("s1", 230, "b")
+        self.reading(235, 99, 43, resets=240)
+        if event == "StopFailure":
+            self.cut_off("s1", 235)
+        self.fire(event, "s1", 235, **extra)
+        # The window closes, the terminal is killed (no SessionEnd). Next window:
+        self.reading(299, 1, 43, resets=540)
+        self.start("s2", 300)
+        self.assertEqual(self.credits(), [("s1", ["a", "b"])])
+        [r] = self.history()
+        self.assertEqual((r["account_session_pct_start"], r["account_session_pct_end"]), (80, 99))
+        self.assertEqual(r["local_tokens"]["output"], 200)
+        self.assertEqual(r["local_tokens_by_model"], {"model-x": 200})
+
+    def test_task_of_the_last_response_before_the_window_closes(self):
+        self.last_response_before_the_reset("Stop")
+
+    def test_task_of_a_response_cut_off_by_a_limit(self):
+        self.last_response_before_the_reset("StopFailure", error="rate_limit",
+                                            last_assistant_message="API Error: Rate limit reached")
+
+    def test_cut_off_response_continued_after_the_reset_is_recorded_once(self):
+        self.reading(200, 80, 40, resets=240)
+        self.start("s1", 200)
+        self.finish("s1", 230, "a")
+        self.reading(235, 99, 43, resets=240)
+        self.cut_off("s1", 235)
+        self.fire("StopFailure", "s1", 235, error="rate_limit")
+        self.reading(245, 1, 43, resets=540)
+        self.finish("s1", 250, "b")
+        self.reading(251, 4, 44, resets=540)
+        self.fire("Stop", "s1", 251)
+        self.fire("SessionEnd", "s1", 252)
+        self.assertEqual(self.credits(), [("s1", ["a", "b"])])
+        self.assertEqual(self.history()[0]["local_tokens"]["output"], 200)
 
     # ---- a live session flushed by another session's start ----
 
@@ -279,7 +350,7 @@ class SkippedReasonTest(unittest.TestCase):
                 f.write("{broken\n")
             calibrate.update(tmp)
             text = calibrate.status_text(tmp)
-            self.assertIn("usage model 4/5 · task estimates 0/5", text)
+            self.assertIn("task estimates: waiting for the usage model 4/5", text)
             self.assertIn("- Not used for the usage model: 1 of 5 sessions "
                           "(1× no account % at the session start)", text)
             self.assertIn("- Not used for task estimates: 5 of 5 sessions (4× waiting for the usage model "

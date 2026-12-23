@@ -47,6 +47,9 @@ Source: https://code.claude.com/docs/en/hooks, the SessionStart, Stop, SessionEn
   - Matchers / `source` values: `startup`, `resume`, `clear`, `compact`, `fork`. Input may include `model`, and on resume/fork also `context_tokens`.
   - Plain stdout **is added to Claude's context**. So navitok's SessionStart recorder must print nothing.
 - **`Stop`:** "Runs when the main Claude Code agent has finished responding." It runs **after every response**, not once per session. It does not run on user interrupt (API errors fire `StopFailure`). Omitting `decision` lets Claude stop normally.
+- **`StopFailure`** (checked 2026-12-23, Claude Code 2.1.357; used since 1.0.6): "Runs instead of Stop when the turn ends due to an API error." Common input plus `error` (`rate_limit`, `server_error`, `invalid_request`, …), optional `error_details` and `last_assistant_message` (the error text). Output and exit code are ignored, except `terminalSequence`. navitok runs the same recorder as for `Stop`, with no matcher.
+  - **Not stated in the docs:** that a used-up 5-hour or weekly limit arrives as `rate_limit`. The docs' example is "API Error: Rate limit reached", and no limit cut-off was found in the local transcripts to check it. Since 2.1.234 an interactive session can also wait for the reset and continue by itself, and a wrap-up allowance can let Claude finish normally (then `Stop` runs). A session that is closed normally while waiting is covered by `SessionEnd`.
+- **`Interrupt`** (Claude Code 2.1.335+, checked 2026-12-23): runs when the user or the system interrupts a turn. Not used: the next `Stop` or `SessionEnd` records the same data.
 - **`SessionEnd`:**
   - Runs when the session ends. `reason` is one of `clear`, `resume`, `logout`, `prompt_input_exit`, `other`.
   - It has no decision control, and its output is discarded.
@@ -344,3 +347,9 @@ Findings:
 - **Multiple sources:** "When a plugin is enabled, its hooks merge with your user and project hooks." Exit 0 with JSON applies the fields; exit 2 blocks. navitok's hook always exits 0, and any error leaves the output untouched.
 - **Graphify's hook (graphifyy 0.9.120, `graphify claude install`):** writes a section into `CLAUDE.md` and `.claude/settings.json` hooks: `PreToolUse` `Bash|Grep` → `graphify hook-guard search`, `Read|Glob` → `graphify hook-guard read`, and `SessionStart` `compact` → `hook-guard compact`. Observed output: `{"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": "graphify: ..."}}` only, with no `updatedInput` and no permission decision. Different event and field from navitok's trimmer, so there is no conflict. Tested in `tests/test_trim_output.py` (both hooks on one Bash call, concurrently).
 
+## Updating the installed plugin (checked 2026-12-23, Claude Code 2.1.357)
+
+Sources: https://code.claude.com/docs/en/plugins/cli-reference and https://code.claude.com/docs/en/discover-plugins. Status: **documented**.
+
+- Shell: `claude plugin marketplace update <name>` refreshes the listing and leaves installed plugins at their version. `claude plugin update <plugin>@<marketplace>` updates the plugin. The new version loads in the next session, or after `/reload-plugins`.
+- In a session: `/plugin` → **Installed** → the plugin → **Update now**. The reference does not list `/plugin update`: "For other subcommands, such as `update`, run `claude plugin` in your shell."

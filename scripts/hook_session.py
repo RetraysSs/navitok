@@ -1,4 +1,4 @@
-"""Session recorder hooks: SessionStart / Stop / SessionEnd.
+"""Session recorder hooks: SessionStart / Stop / StopFailure / SessionEnd.
 
 Reads the hook JSON from stdin. It records only when the project already has
 a `.navitok/` directory, so navitok never creates files in projects the user
@@ -7,7 +7,9 @@ SessionStart stdout would be added to Claude's context, and Stop exit 2
 would block Claude from stopping.
 
   start  save a start snapshot (account-wide % + local tokens so far)
-  stop   refresh the "latest" snapshot (runs after every response)
+  stop   refresh the "latest" snapshot (runs after every response; also wired
+         to StopFailure, which runs instead of Stop when an API error, such as
+         a rate limit, ends the response)
   end    combine start + latest into one ledger record and append it.
          SessionEnd has a ~1.5 s budget, so the transcript is not re-read here.
 

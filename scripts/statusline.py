@@ -257,7 +257,9 @@ def _segment(nav, payload):
         parts.append(f"conf {conf:.0f}")
     elif cal:  # 1.0.4: show what calibration still needs, as two counters
         u, t = min(int(cal.get("n_usage") or 0), 5), min(int(cal.get("n") or 0), 5)
-        parts.append(f"cold start: usage {u}/5 · tasks {t}/5")
+        # Tasks cannot count before the usage model is learned (1.0.6).
+        parts.append(f"cold start: usage {u}/5 · tasks {t}/5" if u >= 5
+                     else f"cold start · tasks: waiting for usage {u}/5")
     else:
         parts.append("cold start")
     return SEP.join(parts)

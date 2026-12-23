@@ -26,6 +26,13 @@ navitok is a Claude Code plugin that plans a project into session-sized releases
 
 **After `/plugin install` (or an update), restart Claude Code or run `/reload-plugins`.** The hooks that record your sessions are loaded only then. Until then nothing is recorded and calibration stays at cold start.
 
+To update, run these in a shell, then restart Claude Code or run `/reload-plugins`:
+
+```text
+claude plugin marketplace update navitok
+claude plugin update navitok@navitok
+```
+
 Needs Python 3.10+ (standard library only). On Windows, `python` works where `python3` is the Microsoft Store alias.
 
 **Windows: needs Git for Windows (Git Bash).** Claude Code runs plugin hooks and the statusline as shell commands: `sh` on macOS and Linux, Git Bash on Windows. Without Git Bash it falls back to PowerShell, where navitok's hooks and statusline fail. Install Git for Windows from https://git-scm.com/downloads/win (or `winget install --id Git.Git -e`) and restart Claude Code. If Git Bash is installed where Claude Code doesn't find it, set `CLAUDE_CODE_GIT_BASH_PATH` to its `bash.exe`. `/navitok:setup` checks for a working shell and shows these steps when it is missing.
@@ -124,7 +131,7 @@ The image is rendered from the same real frame (text below). `python docs/images
 navitok · cli-todo
 Session ▓▓▓▓▓▓▓▓░░░░░░░░░|░░ 38.0% used · stop at 90.0% · 52.0% left
 Week    ▓▓▓▓▓▓░░░░░░░░░░░░░░ 31.0% used · external unknown
-Confidence 0/100 · cold start (0 of 5 sessions) · usage: statusline (live)
+Confidence 0/100 · cold start (tasks: waiting for usage 0/5) · usage: statusline (live)
 
 Current v0.1: 5.8–18.1% left · fits this session
 Releases
@@ -191,7 +198,7 @@ The hook only sees commands that succeed: Claude Code does not run `PostToolUse`
 
 ### Troubleshooting
 
-**It always says "cold start".** `/navitok:status` shows two counters, e.g. `usage model 2/5 · task estimates 0/5`. The **usage model** (how much of your limit a token costs) needs 5 sessions with token data and an account reading at both ends. **Task estimates** also need finished tasks with estimates, from `/navitok:plan`. If a counter never moves:
+**It always says "cold start".** navitok learns two things, in order. `/navitok:status` first shows `task estimates: waiting for the usage model 2/5`, then both counters, e.g. `usage model 5/5 · task estimates 1/5`. The **usage model** (how much of your limit a token costs) needs 5 sessions with token data and an account reading at both ends. **Task estimates** also need finished tasks with estimates, from `/navitok:plan`. If the count never moves:
 
 1. Restart Claude Code (or `/reload-plugins`) after installing or updating, so the hooks load.
 2. Run `/navitok:setup` and look at the **Recording health** row: when the last session was recorded, how many sessions have token data, the statusline snapshot's age, and any hook errors.

@@ -379,7 +379,8 @@ class HookSessionTest(unittest.TestCase):
     def test_hooks_json_wiring(self):
         path = Path(hs.__file__).resolve().parent.parent / "hooks" / "hooks.json"
         data = json.loads(path.read_text(encoding="utf-8"))
-        for event, arg in (("SessionStart", "start"), ("Stop", "stop"), ("SessionEnd", "end")):
+        for event, arg in (("SessionStart", "start"), ("Stop", "stop"), ("StopFailure", "stop"),
+                           ("SessionEnd", "end")):
             cmd = data["hooks"][event][0]["hooks"][0]["command"]
             self.assertIn("${CLAUDE_PLUGIN_ROOT}/hooks/run.sh", cmd)
             self.assertTrue(cmd.endswith(" " + arg))

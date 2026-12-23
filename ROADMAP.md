@@ -543,6 +543,7 @@ If a sprint spans more than one session, record each session separately.
 |---|---|---|
 | 1.0.2 | **Patch for current users** (see below): statusline survives plugin updates, statusline wrapper uses the Git Bash lookup, the remaining 1.0.0 limitations, and CI. Comes first, so CI is in place before the v1.1 calibration changes | S–M |
 | 1.0.5 | **Overhead feedback** (see below): measure what navitok's own commands and fit checks cost, slim them, and align the "stale" wording. Two sprints, 1.0.5a and 1.0.5b | 2 × S |
+| 1.0.6–1.0.9 | **Field-report fixes** (see below): lost tasks, a measurement sprint, trimming, parallel sessions, handoff per branch, off-plan tasks, model/effort segments | 7 × S |
 | v1.1 | **Learning across projects** (see below): four one-session sprints, v1.1.0–v1.1.3 | 4 × S/M |
 | v1.2 | HTML dashboard: local page with release timeline, estimate-vs-actual chart, learning curve and external-usage trend (reads the same local files, zero tokens) | M |
 | v1.3 | **Model & agent optimization** (see below): v1.3.0–v1.3.3 | 4 × S/M |
@@ -580,6 +581,40 @@ If a sprint spans more than one session, record each session separately.
 **1.0.5c — Lite mode and break-even note `S`** (proposed in 1.0.5b, not planned yet: it did not fit 1.0.5b, and its scope needs the maintainer's definition)
 - [ ] **Lite mode** for small jobs: what it turns off (e.g. no plan, statusline and hooks only) to be decided
 - [ ] **Break-even note** in the README: when navitok's overhead pays for itself, from the before/after numbers
+
+### 1.0.6–1.0.9 — Field-report fixes `7 × S`
+
+**Goal:** fix what real use of 1.0.5 showed. One session per sprint, in this order. The version numbers after 1.0.6 are tentative.
+
+**Sprint 1 — Release the task credit fix `S`** (1.0.6)
+- [X] Finished tasks survive a session without `SessionEnd`, and a response cut off by an API error (`StopFailure`)
+- [X] `tasks: waiting for usage 3/5` while the usage model is not learned
+- [ ] Push and tag (needs approval)
+
+**Sprint 2 — Measure only `S`** (no code changes; the maintainer reviews the tables before Sprint 3; needs the real project's path, read-only)
+- [ ] **a. Trimming:** how often a trimmed output is followed by a read of the full log or a re-run, per command kind (tests/builds vs deliberate reads such as `cat`, `sed -n`, `head`, `grep`, `git diff/show/log`). Net tokens saved or lost per kind
+- [ ] **b. `/usage` attribution:** `/usage` once attributed ~96% of usage to navitok. Check in the official docs how it attributes usage to skills and plugins, then rerun `scripts/dev/measure_overhead.py` on sessions since 1.0.5 and compare with 1.0.5a: own overhead vs work done while it is loaded
+- [ ] **c. Confidence 0:** do the noisy records overlap in time with other Claude Code sessions on this machine, or with external usage? Deviation with and without overlapping sessions
+- [ ] **d. Model and effort:** which documented source gives the model and effort per turn or per session (statusline JSON, transcript, settings). How often they changed in existing records, and whether those sessions deviate more
+
+**Sprint 3a — Trimming `S`** (only what the numbers support)
+- [ ] Never trim deliberate read commands; trim only test, build and install output, and `run.py`
+- [ ] README FAQ: the measured answer to "why does `/usage` attribute so much to navitok?"
+
+**Sprint 3b — Parallel sessions `S`** (only what the numbers support)
+- [ ] Detect sessions on this machine that overlap in time. Either sum their local tokens against the shared account delta, or mark the overlap as noisy so it does not swing calibration
+- [ ] Test case from real data: the Sprint 1 dogfood record, made while a parallel session ran in another project
+
+**Sprint 4a — Handoff per branch `S`**
+- [ ] One handoff per git branch/worktree (e.g. `.navitok/handoff/<branch>.md`)
+- [ ] The SessionStart line names the branch and the handoff's age, and warns when it is older than the branch's last commit. Field report: two windows on two tracks of one project, where the resume line pointed at the other track's task
+- [ ] Tests include two branches in one repo
+
+**Sprint 4b — Off-plan tasks `S`**
+- [ ] Work that is not in `plan.json` is first added as a task with `"unplanned": true` (type, size, files), in one short step, so the handoff stays accurate and its cost feeds calibration
+
+**Sprint 5 — Model and effort per segment `S`** (after 4b, uses 2d's source)
+- [ ] Record the model and effort per session segment. A mid-session model or effort change opens a new segment, like a window reset
 
 ### v1.1 — Learning across projects
 
@@ -622,6 +657,8 @@ If a sprint spans more than one session, record each session separately.
 - [ ] Release-level comparison: "v0.4 with model A ≈ 30–40%, with model B ≈ 55–65% of a session"
 - [ ] Per-model weekly buckets where a plan has model-specific weekly limits (verify current plan rules against official docs); when one bucket runs low, propose moving remaining work to another model
 - [ ] Low confidence is shown honestly for models the user rarely uses
+- [ ] Cost multipliers per effort level and per model. They start from nominal values marked low confidence and are replaced by the user's own data (needs the per-segment records of Sprint 5, 1.0.6–1.0.9)
+- [ ] When the effort changes, the prompt hook recomputes the schedule and prints one line only if the next task no longer fits
 
 **v1.3.2 — Agent strategy `S`**
 - [ ] Per-release strategy suggestion: which work goes to a subagent (and on which model), and which stays in the main session

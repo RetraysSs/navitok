@@ -3,9 +3,13 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.0.6] - 2026-12-23
+
+Finished tasks are no longer lost, and the counters say what they wait for.
 
 ### Fixed
+
+- **Tasks of a response cut off by an API error were lost.** Claude Code runs `StopFailure` instead of `Stop` when an API error, such as a rate limit, ends a response. navitok now records the session on `StopFailure` too, so a task finished just before the cut-off is kept even if the window is then closed.
 
 - **Tasks finished in a session without a `SessionEnd` were lost.** When the next session started, the leftover session was recorded without its tasks, so it never counted for task estimates. Every `Stop` now keeps the tasks the session has finished so far, and the late record uses that list. Changes to `plan.json` after the session's last response are never credited to it. Records written before this fix are not changed.
 - **A session still open in another window was counted twice.** Any new session flushes the others. The open one's next response then started again from zero: its whole transcript was counted a second time, and it got every finished task in the plan. It now continues from the flushed point.
@@ -13,11 +17,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- The task counter says what it waits for. Tasks cannot count before the usage model has its 5 sessions, so `usage 3/5 · tasks 0/5` now reads `tasks: waiting for usage 3/5` in the statusline and the panel, and `task estimates: waiting for the usage model 3/5` in `/navitok:status`. From 5/5 on both counters are shown as before.
 - `/navitok:status` says why session records are not used, for the usage model and for task estimates, with a count per reason (e.g. `4× no account % at the session start`). It also reports unreadable lines in `history.jsonl`. Nothing is shown when every record is used. The counts are in `calibration.json` under `skipped`.
 
 ### Tests
 
-- 18 new tests in `tests/test_task_credit.py`: flushed, resumed, reopened and parallel sessions, and the skip reasons.
+- 21 new tests in `tests/test_task_credit.py`: flushed, resumed, reopened and parallel sessions, the last response before the 5-hour window closes (`Stop` and `StopFailure`), and the skip reasons.
+
+### Docs
+
+- README: how to update. The commands run in a shell (`claude plugin update navitok@navitok`). The current docs do not list an in-session `/plugin update`, which the 1.0.5 release notes used.
 
 ## [1.0.5] - 2026-12-01
 

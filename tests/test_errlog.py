@@ -155,7 +155,7 @@ class Counters(unittest.TestCase):
         ext["kind"], ext["external_pct"] = "external", 3
         cal = calibrate.calibrate(recs + [ext], NOW)
         self.assertEqual((cal["n_records"], cal["n_external"], cal["n_usage"], cal["n"]), (3, 1, 3, 0))
-        self.assertEqual(calibrate.counters(cal), "usage model 3/5 · task estimates 0/5")
+        self.assertEqual(calibrate.counters(cal), "task estimates: waiting for the usage model 3/5")
         self.assertEqual([s["ts_end"] for s in cal["sessions"]], [r["ts_end"] for r in recs])
 
     def test_statusline_counters_until_learned(self):
@@ -163,9 +163,13 @@ class Counters(unittest.TestCase):
             nav = Path(tmp) / ".navitok"
             nav.mkdir()
             (nav / "schedule.json").write_text(json.dumps({"current_release": None}), encoding="utf-8")
-            (nav / "calibration.json").write_text(json.dumps({"confidence": 0, "n": 1, "n_usage": 7}),
-                                                  encoding="utf-8")
-            self.assertTrue(sl._segment(nav, {}).endswith("cold start: usage 5/5 · tasks 1/5"))
+            for n_usage, n, shown in ((0, 0, "cold start · tasks: waiting for usage 0/5"),
+                                      (3, 0, "cold start · tasks: waiting for usage 3/5"),
+                                      (5, 0, "cold start: usage 5/5 · tasks 0/5"),
+                                      (7, 1, "cold start: usage 5/5 · tasks 1/5")):
+                (nav / "calibration.json").write_text(
+                    json.dumps({"confidence": 0, "n": n, "n_usage": n_usage}), encoding="utf-8")
+                self.assertTrue(sl._segment(nav, {}).endswith(shown), (shown, sl._segment(nav, {})))
 
     def test_stale_reading_wording(self):
         self.assertEqual(calibrate.reading_note({"usage_stale": False}), "")

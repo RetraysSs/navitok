@@ -29,7 +29,7 @@ STATUSLINE = ["v0.1 ▓▓░░░ 38% · fits · week 31% · cold start"]
 PANEL = """navitok · cli-todo
 Session ▓▓▓▓▓▓▓▓░░░░░░░░░|░░ 38.0% used · stop at 90.0% · 52.0% left
 Week    ▓▓▓▓▓▓░░░░░░░░░░░░░░ 31.0% used · external unknown
-Confidence 0/100 · cold start (0 of 5 sessions) · usage: statusline (live)
+Confidence 0/100 · cold start (tasks: waiting for usage 0/5) · usage: statusline (live)
 
 Current v0.1: 5.8–18.1% left · fits this session
 Releases
