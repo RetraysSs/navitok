@@ -1,12 +1,27 @@
 # Handoff
 
-## Last work: task credit fix (field report), done; unreleased, not pushed
+## Last sprint: Sprint 1 of the field-report fixes (release 1.0.6), done; not pushed, not tagged
+
+- **Commit:** `8bac95e feat: record finished tasks when an API error cuts off a response, clearer task counter (v1.0.6)`, on top of `0a7c23f` (task credit fix). Tests: 366 run, 1 skipped (pty on Windows), 3 new. Version 1.0.6 in `plugin.json` and `marketplace.json`. Notes in `docs/releases/v1.0.6.md`.
+- **Task completion at `Stop`** was already in `0a7c23f`. New here: a test for the last response before the 5-hour window closes (it fails on 1.0.5's recorder), and `StopFailure` wired to the same recorder.
+- **Not confirmed:** the docs say `StopFailure` runs instead of `Stop` on an API error and list `rate_limit`, but do not say that a used-up 5-hour or weekly limit arrives that way. No limit cut-off was found in the local transcripts. Not tried live. Details in `docs/data-sources.md`.
+- **Counter wording:** `tasks: waiting for usage 3/5` (statusline, panel), `task estimates: waiting for the usage model 3/5` (status). From 5/5 on, both counters as before.
+- **Update commands:** run in a shell (`claude plugin update navitok@navitok`). `docs/releases/v1.0.5.md` still shows `/plugin update`, which the current reference does not list.
+- **Old records 1, 9 and 11** of the real project are left as they are (maintainer's decision).
+- **Plan:** ROADMAP §8 "1.0.6–1.0.9 — Field-report fixes" has Sprints 1, 2, 3a, 3b, 4a, 4b and 5, and v1.3.1 has the effort/model multipliers.
+- **Dogfood:** a parallel Claude Code session ran in another project during this sprint. The ledger record (`release` "v1.0.6") is a test case for the overlap detection in Sprint 3b.
+
+## Next
+
+1. Approval for push + tag `v1.0.6`, then update the installed plugin.
+2. **Sprint 2 (measure only, items a–d), in a new session.** Ask for `/usage` first, then for the real project's path (read-only) for the trimming logs: this repo has no `.navitok/logs/`. Show the tables before any code change.
+
+## Previous work: task credit fix (field report), done; released with 1.0.6
 
 - **Report:** the statusline showed `usage 4/5 · tasks 0/5` in a real project "after 11 records". That reading was right for 8 records. With 11 the counters are 7 and 5, so calibration is learned and the statusline shows `conf 0` instead (error spread 12.4 is above 10). `tasks` stays 0 until the usage model has 5 sessions, because task actuals need `pct_per_token`.
 - **Fix (`hook_session.py`):** `observe_tasks` runs at every `Stop` and at `SessionEnd` and keeps `tasks_done`, `plan_seen` and `seen_ts` in the session state. The orphan flush records `tasks_done`. `attribute_tasks` handles parallel sessions. `continued_state` keeps a flushed session's state for 7 days, because `SessionStart` cannot tell a dead session from an open one.
 - **Status:** `calibrate.skipped_lines`, from `external.usage_skip` and `calibrate.task_skip`.
 - **Limits:** tasks finished after the last `Stop` of a killed session are still not recorded (their tokens are not either, so the record stays consistent). Old records are not repaired. State files written by 1.0.5 have no task list, so a session that is open during the update and flushed before its next `Stop` still loses its tasks.
-- **Next:** version bump and release (needs approval), then the items under "Next" below.
 
 ## Previous sprint: 1.0.5b (act on the measurements), done; version 1.0.5 (a + b)
 
