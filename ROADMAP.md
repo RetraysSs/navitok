@@ -543,7 +543,7 @@ If a sprint spans more than one session, record each session separately.
 |---|---|---|
 | 1.0.2 | **Patch for current users** (see below): statusline survives plugin updates, statusline wrapper uses the Git Bash lookup, the remaining 1.0.0 limitations, and CI. Comes first, so CI is in place before the v1.1 calibration changes | S–M |
 | 1.0.5 | **Overhead feedback** (see below): measure what navitok's own commands and fit checks cost, slim them, and align the "stale" wording. Two sprints, 1.0.5a and 1.0.5b | 2 × S |
-| 1.0.6–1.0.9 | **Field-report fixes** (see below): lost tasks, a measurement sprint, trimming, parallel sessions, handoff per branch, off-plan tasks, model/effort segments | 7 × S |
+| 1.0.6–1.0.x | **Field-report fixes** (see below): lost tasks, a measurement sprint, trimming hook removed, parallel sessions and confidence, handoff per branch, off-plan tasks, one usage model per Claude model | 7 × S |
 | v1.1 | **Learning across projects** (see below): four one-session sprints, v1.1.0–v1.1.3 | 4 × S/M |
 | v1.2 | HTML dashboard: local page with release timeline, estimate-vs-actual chart, learning curve and external-usage trend (reads the same local files, zero tokens) | M |
 | v1.3 | **Model & agent optimization** (see below): v1.3.0–v1.3.3 | 4 × S/M |
@@ -582,7 +582,7 @@ If a sprint spans more than one session, record each session separately.
 - [ ] **Lite mode** for small jobs: what it turns off (e.g. no plan, statusline and hooks only) to be decided
 - [ ] **Break-even note** in the README: when navitok's overhead pays for itself, from the before/after numbers
 
-### 1.0.6–1.0.9 — Field-report fixes `7 × S`
+### 1.0.6–1.0.x — Field-report fixes `7 × S`
 
 **Goal:** fix what real use of 1.0.5 showed. One session per sprint, in this order. The version numbers after 1.0.6 are tentative.
 
@@ -594,7 +594,7 @@ If a sprint spans more than one session, record each session separately.
 **Patch 1.0.7 — Damaged JSON and the error log `S`** (added before Sprint 2, from an `Invalid \escape` entry in the error log)
 - [X] Find the writer: a manual smoke test with hand-written JSON, not navitok or Claude Code
 - [X] Hooks log and fall back on damaged payloads and files; error lines name hook, version, project and file
-- [ ] Push and tag (needs approval)
+- [X] Push and tag
 
 **Sprint 2 — Measure only `S`** (no code changes; the maintainer reviews the tables before Sprint 3; needs the real project's path, read-only)
 - [X] **a. Trimming:** how often a trimmed output is followed by a read of the full log or a re-run, per command kind (tests/builds vs deliberate reads such as `cat`, `sed -n`, `head`, `grep`, `git diff/show/log`). Net tokens saved or lost per kind
@@ -602,13 +602,23 @@ If a sprint spans more than one session, record each session separately.
 - [X] **c. Confidence 0:** do the noisy records overlap in time with other Claude Code sessions on this machine, or with external usage? Deviation with and without overlapping sessions
 - [X] **d. Model and effort:** which documented source gives the model and effort per turn or per session (statusline JSON, transcript, settings). How often they changed in existing records, and whether those sessions deviate more
 
-**Sprint 3a — Trimming `S`** (only what the numbers support)
-- [ ] Never trim deliberate read commands; trim only test, build and install output, and `run.py`
-- [ ] README FAQ: the measured answer to "why does `/usage` attribute so much to navitok?"
+**Sprint 3a — Remove the trimming hook `S`** (decided by the maintainer on 2026-12-23 from the Sprint 2 tables)
+- [ ] Remove the `PostToolUse` trimming hook: the entry in `hooks/hooks.json`, `run.sh trim` with its fast off path, the hook code in `trim_output.py`, and their tests. The trimmer itself stays, because `run.py` uses it
+- [ ] `scripts/run.py` is the only trimming path: opt-in, for tests and builds
+- [ ] `/navitok:setup` no longer offers trimming (doctor row, wizard question, `--trim`)
+- [ ] Old `trim_output` settings in `.navitok/config.json` are ignored, with a one-line note
+- [ ] Update the README (Output trimming section), `SKILL.md`, `references/trimming.md`, `references/setup.md` and `docs/data-sources.md`
+- [ ] README FAQ "Why does `/usage` attribute so much to navitok?" with the measured answer
+- To settle first: today `trim_output` is what tells Claude to use `run.py`, and it also holds the overrides (`max_lines`, `head`, `tail`, ...). Once it is ignored, something else must switch `run.py` on, and the overrides need a home. `run.py` was never called in the measured project, so its rule needs a second look anyway
+- FAQ numbers, to quote exactly: 98% was the peak over 24 hours on one small day, because Claude Code counts everything done while a skill is active. 12% is the share of **that day's plan run** that touched navitok's own scripts or files. Over all days, 8.7% was attributed to navitok, and 9.6% was in requests that only touch navitok
 
-**Sprint 3b — Parallel sessions `S`** (only what the numbers support)
-- [ ] Detect sessions on this machine that overlap in time. Either sum their local tokens against the shared account delta, or mark the overlap as noisy so it does not swing calibration
-- [ ] Test case from real data: the Sprint 1 dogfood record, made while a parallel session ran in another project
+**Sprint 3b — Overlapping sessions and relative error `S`** (decided by the maintainer on 2026-12-23)
+- [ ] `pct_per_token` counts the tokens of **all** Claude Code sessions on this machine in the same time span, not only the recorded session's. Messages copied between transcripts count once
+- [ ] External usage is what is left after all local sessions, so a parallel session is no longer reported as usage outside Claude Code
+- [ ] Confidence uses the **relative** error. Small sessions weigh less, because a ±1 point reading is a large relative error for them
+- [ ] Tests: overlapping, partly overlapping and separate sessions; one long session no longer dominates; small sessions weigh less; the Sprint 1 dogfood record (`release` "v1.0.6") as the real overlap case
+- To settle first: (1) the threshold formula (`100 − 1.5 × max_step − 2 × σ`) also uses the error in points and needs a matching change; (2) reading all transcripts must not slow the `Stop` hook, so sum them at `SessionEnd` or at the next start, limited to files changed since the session began; (3) store sums only, never other projects' names; (4) old records: recompute while their transcripts still exist, or leave them out
+- Expect: the spread of % per token fell from 121% to 40% on the measured data, but confidence only rose from 0 to 10 with the old formula
 
 **Sprint 4a — Handoff per branch `S`**
 - [ ] One handoff per git branch/worktree (e.g. `.navitok/handoff/<branch>.md`)
@@ -618,8 +628,12 @@ If a sprint spans more than one session, record each session separately.
 **Sprint 4b — Off-plan tasks `S`**
 - [ ] Work that is not in `plan.json` is first added as a task with `"unplanned": true` (type, size, files), in one short step, so the handoff stays accurate and its cost feeds calibration
 
-**Sprint 5 — Model and effort per segment `S`** (after 4b, uses 2d's source)
-- [ ] Record the model and effort per session segment. A mid-session model or effort change opens a new segment, like a window reset
+**Sprint 5 — One usage model per Claude model `S`** (after 4b; decided by the maintainer on 2026-12-23; builds on 3b)
+- [ ] `pct_per_token` is learned per Claude model. A model with too few sessions uses the pooled model
+- [ ] `/navitok:status` says which one is in use
+- [ ] Keep recording the effort as an attribute of the session, for v1.3. No segments for mid-session model or effort changes (1 of 55 sessions had one)
+- [ ] Tests: two models with different rates, the fallback, and a switch to a new model
+- Evidence so far is thin: Opus 5.5 9.3% and Opus 5.6 6.1% per million weighted tokens (n=8 and n=5), and the effort changed at the same time
 
 ### v1.1 — Learning across projects
 
@@ -662,7 +676,7 @@ If a sprint spans more than one session, record each session separately.
 - [ ] Release-level comparison: "v0.4 with model A ≈ 30–40%, with model B ≈ 55–65% of a session"
 - [ ] Per-model weekly buckets where a plan has model-specific weekly limits (verify current plan rules against official docs); when one bucket runs low, propose moving remaining work to another model
 - [ ] Low confidence is shown honestly for models the user rarely uses
-- [ ] Cost multipliers per effort level and per model. They start from nominal values marked low confidence and are replaced by the user's own data (needs the per-segment records of Sprint 5, 1.0.6–1.0.9)
+- [ ] Cost multipliers per effort level and per model. They start from nominal values marked low confidence and are replaced by the user's own data (builds on the usage model per Claude model from Sprint 5, 1.0.6–1.0.x, and on the effort recorded with every session)
 - [ ] When the effort changes, the prompt hook recomputes the schedule and prints one line only if the next task no longer fits
 
 **v1.3.2 — Agent strategy `S`**

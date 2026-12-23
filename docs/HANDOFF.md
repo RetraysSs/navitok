@@ -1,22 +1,28 @@
 # Handoff
 
-## Last sprint: Sprint 2 of the field-report fixes (measure only), done; waiting for the maintainer's review
+## Start here: Sprint 3a (remove the trimming hook), in a fresh session
 
-- **Tables:** `docs/data-sources.md`, "Field-report measurements (Sprint 2, 2026-12-23)". No code changed. Not pushed.
-- **3a, supported:** stop trimming reads (85% of trimmed outputs, 80% read again, no saving). Open: with reads excluded almost nothing is left to trim in this project (2 of 163), so ask whether trimming stays a feature.
-- **3b, supported:** count all sessions on this machine for `pct_per_token` (spread 121% → 40%). It lifts confidence only 0 → 10; the confidence formula works in points, so long sessions dominate. Changing it is a maintainer decision.
-- **Sprint 5, weakly supported:** 1 of 55 sessions changed model or effort midway. A usage model per model (Opus 5.5 vs 5.6 differ by about a third) looks more useful than segments.
-- **Next candidate for overhead:** `handoff.py write` runs alone in its request (44 of 48).
-- **Dogfood:** the ledger records for 1.0.7 and Sprint 2 are not written yet; they wait for the maintainer's `/usage`. Boundary between the two: statusline 69% / 70% at 10:52 UTC, right after the 1.0.7 handoff commit. Start 67% / 70%. Estimates: 1.0.7 4.5–9%, Sprint 2 4–9.5%.
+- **Plan:** ROADMAP §8 "1.0.6–1.0.x — Field-report fixes": 3a, 3b, 4a, 4b, 5, in that order. The maintainer reviewed the Sprint 2 tables on 2026-12-23, and the decisions are written into 3a, 3b and 5. Nothing of Sprint 3 is implemented yet.
+- **Decisions:** (1) the `PostToolUse` trimming hook goes, `run.py` stays as the only, opt-in path; (2) relative error for confidence, combined with counting all local sessions; (3) one usage model per Claude model with a pooled fallback, no mid-session segments, effort still recorded; (4) a README FAQ entry on the `/usage` attribution.
+- **Open before 3a:** what switches `run.py` on once `trim_output` is ignored, and where its overrides live. The points to settle for 3b are listed there too.
+- **Before any work:** ask for `/usage`, ask about claude.ai and other sessions, write the estimate per task. The last two estimates were too high (4.5–9% vs 2%, 4–9.5% vs 3%).
+- **New rule (README, Contributing):** manual smoke tests run in an isolated home (`HOME`, `USERPROFILE`, `NAVITOK_HOME`), like the test suite.
+- **CI:** 1.0.7 passed on Windows and Linux (both Python versions) and on macOS with Python 3.10. The macOS / Python 3.x jobs were still queued at 11:08 UTC: check them. The red CI mark on 1.0.6 is not a test failure: GitHub had no macOS runner free, so one job never started.
 
-## Previous work: patch 1.0.7 (damaged JSON, error log), done; not pushed, not tagged
+## Previous sprint: Sprint 2 of the field-report fixes (measure only), done
+
+- **Tables:** `docs/data-sources.md`, "Field-report measurements (Sprint 2, 2026-12-23)". No code changed. Ledger records for 1.0.7 and Sprint 2 are written.
+- **Also seen, not planned:** `handoff.py write` runs alone in its request (44 of 48), so it is now navitok's largest recurring cost. One session is in the histories of two worktrees of one project.
+
+## Previous work: patch 1.0.7 (damaged JSON, error log), done; pushed and tagged `v1.0.7`
 
 - **Commit:** `a6c892f fix: keep recording on damaged JSON, ... (v1.0.7)`. Tests: 379 run, 1 skipped (pty on Windows), 13 new. Version 1.0.7 in `plugin.json` and `marketplace.json`. Notes in `docs/releases/v1.0.7.md`.
 - **Root cause of `[stop] Invalid \escape: line 1 column 28`:** Claude's own smoke test at the end of Sprint 1, `printf '{"session_id":"x","cwd":"%s",...}' "$TEMP" | sh hooks/run.sh stop`, without `NAVITOK_HOME`. Reproduced to the same column. No real `Stop` ran at 10:20:28Z on this machine (nearest: 10:18:55 in the parallel project, 10:20:57 here, both without errors), and Sprint 1's session is in `history.jsonl`. **No record was lost.** navitok has no hand-built JSON.
 - **Real bug found on the way:** a damaged `.navitok/sessions/<id>.json` lost the session at `SessionEnd`, and the next `SessionStart` deleted it. Now rebuilt from the transcript (start % and finished tasks unknown); another session's damaged file becomes `<id>.json.bad`.
 - **`scripts/hookio.py`** is the one place hooks read stdin and JSON files. It logs only inside a hook, so the statusline cannot flood the log.
 - **Smoke tests by hand:** build the payload with `json.dumps` and set `NAVITOK_HOME`. `tests/test_hookio.py` already covers `run.sh` with a `StopFailure` payload.
-- **The old warning is cleared** (`doctor.py check` marked it seen). The installed plugin stays on 1.0.6 until the push and an update.
+- **The old warning is cleared** (`doctor.py check` marked it seen). The installed plugin stays on 1.0.6 until it is updated.
+- **Test isolation, fixed before the tag:** `run.sh start` refreshes `~/.navitok/plugin_root` through `$HOME`, so three test modules (two of them since 1.0.2) repointed the statusline launcher to this repo until the next session start. `tests/_isolate.py` now moves the whole home. The maintainer's file was put back.
 
 ## Previous sprint: Sprint 1 of the field-report fixes (release 1.0.6), done; pushed and tagged `v1.0.6`
 
@@ -26,13 +32,13 @@
 - **Counter wording:** `tasks: waiting for usage 3/5` (statusline, panel), `task estimates: waiting for the usage model 3/5` (status). From 5/5 on, both counters as before.
 - **Update commands:** run in a shell (`claude plugin update navitok@navitok`). `docs/releases/v1.0.5.md` still shows `/plugin update`, which the current reference does not list.
 - **Old records 1, 9 and 11** of the real project are left as they are (maintainer's decision).
-- **Plan:** ROADMAP §8 "1.0.6–1.0.9 — Field-report fixes" has Sprints 1, 2, 3a, 3b, 4a, 4b and 5, and v1.3.1 has the effort/model multipliers.
+- **Plan:** ROADMAP §8 "1.0.6–1.0.x — Field-report fixes" has Sprints 1, 2, 3a, 3b, 4a, 4b and 5, and v1.3.1 has the effort/model multipliers.
 - **Dogfood:** a parallel Claude Code session ran in another project during this sprint. The ledger record (`release` "v1.0.6") is a test case for the overlap detection in Sprint 3b.
 
 ## Next
 
-0. Push and tag `v1.0.7` after approval. Then the maintainer reviews the Sprint 2 tables and decides the scope of 3a and 3b.
-1. The maintainer publishes the GitHub release (`docs/releases/v1.0.6.md`) and updates the installed plugin.
+1. The maintainer publishes the GitHub release for 1.0.7 (`docs/releases/v1.0.7.md`; also 1.0.6 if still open) and updates the installed plugin.
+2. Sprint 3a, in a fresh session (see the top of this file).
 
 ## Open: does a used-up limit fire `StopFailure`?
 
