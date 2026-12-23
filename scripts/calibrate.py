@@ -11,7 +11,8 @@ Learns from history.jsonl. Deterministic, stdlib only, never calls the model.
 - Outlier guard: sessions with missing data, debugging spirals or large
   unexplained external usage are flagged, down-weighted and not counted in n.
 - Weights: recent sessions weigh more (half-life HALF_LIFE records); records
-  whose model or plan differs from the latest one are down-weighted.
+  whose model or plan differs from the latest one are down-weighted, and so
+  are records without overlap data (external.no_overlap_data).
 - sigma_rel is the weighted standard deviation of the relative error,
   (local actual - estimate midpoint) / estimate midpoint, per session. In
   points, one long session would outweigh all others. Small sessions weigh
@@ -117,14 +118,15 @@ def session_rows(records, ppt):
         else:
             if local > SPIRAL_FACTOR * est_hi and local > SPIRAL_MIN_PCT:
                 reasons.append("debugging spiral")
-        if ext is not None and not explained and ext > max(EXTERNAL_OUTLIER_PCT, 2 * (local or 0)):
+        blind = external.no_overlap_data(r)  # the rise may be a parallel session: no outlier
+        if ext is not None and not explained and not blind and ext > max(EXTERNAL_OUTLIER_PCT, 2 * (local or 0)):
             reasons.append("large unexplained external usage")
         rows.append({"record": r, "tasks": tasks, "ts_end": r.get("ts_end"),
                      "model": r.get("model"), "plan": r.get("plan"),
                      "group": estimate.helper_group(r.get("helpers")),
                      "local_pct": local, "external_pct": ext, "est_mid": est_mid,
                      "error": None if local is None or not tasks else local - est_mid,
-                     "outlier": reasons})
+                     "outlier": reasons, "no_overlap": blind})
     return rows
 
 
@@ -146,6 +148,12 @@ def task_skip(row, ppt):
     return f"waiting for the usage model (needs {external.MIN_SESSIONS} usable sessions)"
 
 
+def _overlap_label(row):
+    if row["no_overlap"]:
+        return "no overlap data"
+    return "counted" if any("machine_tokens" in p for p in external.measured(row["record"])) else None
+
+
 def _count(reasons):
     """{reason: how many}, most frequent first, without None."""
     return dict(Counter(x for x in reasons if x).most_common())
@@ -162,6 +170,8 @@ def _weights(rows):
             w *= CHANGE_WEIGHT
         if row["outlier"]:
             w *= OUTLIER_WEIGHT
+        if row["no_overlap"]:
+            w *= external.NO_OVERLAP_WEIGHT
         row["weight"] = w
     return ordered
 
@@ -253,6 +263,7 @@ def calibrate(records, now=None, unreadable=0):
         "n_records": len(sessions),
         "n_external": len(records) - len(sessions),
         "n_usage": external.usage_samples(sessions),
+        "n_no_overlap": sum(1 for x in rows if x["no_overlap"]),
         "skipped": {"usage": _count(external.usage_skip(r) for r in sessions),
                     "tasks": _count(task_skip(x, ppt) for x in rows),
                     "unreadable": unreadable},
@@ -271,7 +282,8 @@ def calibrate(records, now=None, unreadable=0):
         "sessions": [{"ts_end": x["ts_end"], "release": x["record"].get("release"),
                       "local_pct": _r(x["local_pct"]), "external_pct": _r(x["external_pct"]),
                       "est_mid": _r(x["est_mid"]), "error": _r(x["error"]), "group": x["group"],
-                      "weight": _r(x["weight"], 3), "outlier": x["outlier"]}
+                      "weight": _r(x["weight"], 3), "outlier": x["outlier"],
+                      "overlap": _overlap_label(x)}
                      for x in sorted(rows, key=lambda x: x["ts_end"] or "")],
     }
 
@@ -328,6 +340,10 @@ def skipped_lines(cal):
             why = ", ".join(f"{n}× {reason}" for reason, n in reasons.items())
             lines.append(f"- Not used for {label}: {sum(reasons.values())} of "
                          f"{cal.get('n_records', 0)} sessions ({why})")
+    blind = cal.get("n_no_overlap")
+    if blind:
+        lines.append(f"- {blind} of {cal.get('n_records', 0)} sessions have no overlap data (their transcripts are "
+                     "gone or not read yet): used with their own tokens and less weight")
     bad = skipped.get("unreadable")
     if bad:
         lines.append(f"- {bad} unreadable line{'' if bad == 1 else 's'} in history.jsonl skipped")

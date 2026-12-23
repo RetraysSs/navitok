@@ -137,12 +137,17 @@ class Fill(World):
         for word in ("secret", "sess-1", "one", "v9"):
             self.assertNotIn(word, text)
 
-    def test_record_without_its_transcript_is_unknown(self):
+    def test_record_without_its_transcript_keeps_its_own_tokens(self):
         self.transcript("b/two", [(1, 7)])
         r = self.fill([self.record(0, 30, 100, 1)])[0]
         self.assertIsNone(r["machine_tokens"])
-        self.assertIn("transcripts", external.usage_skip(r))
-        self.assertEqual(external.session_external(r, PPT), (None, False))
+        self.assertTrue(external.no_overlap_data(r))
+        self.assertIsNone(external.usage_skip(r))
+        self.assertEqual(external.usage_pair(r), (1, 500))
+
+    def test_stated_external_usage_needs_no_overlap_data(self):
+        self.transcript("b/two", [(1, 7)])
+        self.assertFalse(external.no_overlap_data(self.fill([self.record(0, 30, 100, 1, external_pct=0)])[0]))
 
     def test_parts_are_counted_one_by_one(self):
         self.transcript("a/one", [(0, 100), (40, 50)])
@@ -228,6 +233,59 @@ class ParallelSessions(World):
         self.assertEqual(cal["spans_pending"], 0)
 
 
+class OldRecords(World):
+    """An update never throws a user back to the cold start: records whose
+    transcripts are gone still count, with less weight."""
+
+    def old(self, n, rate=PPT, first=0):
+        return [self.record(i * 400, i * 400 + 30, 80_000, 400_000 * rate, tasks=[
+            {"id": f"t{i}", "type": "feature", "size": "S", "est_pct": [3, 5]}]) for i in range(first, first + n)]
+
+    def update(self, recs, **kw):
+        for r in recs:
+            ledger.append(r, self.nav / "history.jsonl")
+        return calibrate.update(self.nav.parent, at(9000), transcripts=self.root, **kw)
+
+    def test_user_whose_old_records_all_lack_transcripts_stays_learned(self):
+        self.transcript("b/new", [(8000, 5)])  # the folder exists, the old sessions are gone
+        recs = self.old(12)
+        before, after = calibrate.calibrate(recs, at(9000)), self.update(recs)
+        self.assertTrue(before["learned"])
+        for key in ("learned", "n", "n_usage", "threshold", "confidence", "types", "max_step", "external"):
+            self.assertEqual(after[key], before[key], key)
+        self.assertAlmostEqual(after["pct_per_token"], PPT)
+        self.assertEqual(after["n_no_overlap"], 12)
+        self.assertEqual({s["overlap"] for s in after["sessions"]}, {"no overlap data"})
+        self.assertIn("12 of 12 sessions have no overlap data", calibrate.status_text(self.nav.parent))
+
+    def test_unread_transcripts_do_not_cause_a_cold_start(self):
+        for i in range(6):
+            self.transcript(f"a/s{i}", [(i * 400 + 5, 80_000)])
+        cal = self.update(self.old(6), budget_s=0)
+        self.assertEqual((cal["learned"], cal["spans_pending"]), (True, 6))
+
+    def test_large_rise_without_overlap_data_is_not_an_outlier(self):
+        # It may be a parallel session: nobody can tell any more, so it still counts.
+        self.transcript("b/new", [(8000, 5)])
+        cal = self.update(self.old(4) + self.old(2, rate=10 * PPT, first=4))
+        self.assertEqual((cal["n"], cal["learned"]), (6, True))
+
+    def test_lower_weight_than_records_with_overlap_sums(self):
+        for i in range(3, 6):
+            self.transcript(f"a/s{i}", [(i * 400 + 5, 80_000)])
+        cal = self.update(self.old(3, rate=PPT / 2) + self.old(3, first=3))
+        self.assertGreater(cal["pct_per_token"], PPT * 0.6)  # equal weights: 0.5
+        old, new = cal["sessions"][2], cal["sessions"][3]
+        self.assertAlmostEqual(old["weight"] / new["weight"], external.NO_OVERLAP_WEIGHT * 0.5 ** 0.1, places=2)
+        self.assertEqual((old["overlap"], new["overlap"]), ("no overlap data", "counted"))
+
+    def test_equal_weights_give_the_plain_quantile(self):
+        xs = [5, 1, 4, 2, 8, 9]
+        for q in (0, 0.25, 0.8, 1):
+            self.assertAlmostEqual(external.quantile(xs, q, [0.3] * 6), external.quantile(xs, q))
+        self.assertEqual(external.quantile([7], 0.25, [0.3]), 7)
+
+
 class RelativeError(unittest.TestCase):
     def rows(self, sessions):
         """sessions: [(estimate midpoint, actual)], oldest first; own usage only."""
@@ -253,7 +311,10 @@ class RelativeError(unittest.TestCase):
     def test_threshold_and_confidence_formulas(self):
         self.assertEqual(calibrate.threshold_from(4, 2, 0.1), 90)
         self.assertAlmostEqual(calibrate.threshold_from(10, 2, 0.25), 96)   # 100 - 2 x (1.5 + 0.5)
+        for n, step, spread in ((10, 8, 0.25), (50, 60, 3.0), (50, 0.1, 0.0), (50, 0, 0)):
+            self.assertTrue(90 <= calibrate.threshold_from(n, step, spread) <= 98)  # the clamp
         self.assertEqual(calibrate.threshold_from(10, 8, 0.25), 90)
+        self.assertEqual(calibrate.threshold_from(50, 0.1, 0.0), 98)
         self.assertEqual(calibrate.confidence_from(10, 0.25), 38)           # 50 x 0.75
         self.assertEqual(calibrate.confidence_from(20, 1.4), 0)
 

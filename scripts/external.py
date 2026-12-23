@@ -41,6 +41,7 @@ import usage_read  # noqa: E402
 TOKEN_WEIGHTS = {"input": 1.0, "output": 5.0, "cache_read": 0.1, "cache_write": 1.25}
 MIN_SESSIONS = 5          # §10.3: "first ~5 sessions"
 RATIO_QUANTILE = 0.25
+NO_OVERLAP_WEIGHT = 0.3   # a record whose parallel sessions could not be counted
 WEEKLY_PER_SESSION = 0.15  # cold start; same seed as schedule.py
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
@@ -49,15 +50,24 @@ def _num(x):
     return isinstance(x, (int, float)) and not isinstance(x, bool)
 
 
-def quantile(values, q):
-    """Linear-interpolated quantile of a non-empty list."""
-    xs = sorted(values)
-    if not xs:
+def quantile(values, q, weights=None):
+    """Linear-interpolated quantile of a non-empty list. With weights, each
+    value sits at the middle of its share of the total weight; equal weights
+    give the plain quantile."""
+    values = list(values)
+    pairs = sorted(zip(values, weights or [1.0] * len(values)))
+    if not pairs:
         return None
-    pos = (len(xs) - 1) * q
-    lo = int(pos)
-    hi = min(lo + 1, len(xs) - 1)
-    return xs[lo] + (xs[hi] - xs[lo]) * (pos - lo)
+    at, pos = [0.0], 0.0
+    for (_, a), (_, b) in zip(pairs, pairs[1:]):
+        pos += (a + b) / 2
+        at.append(pos)
+    target = q * pos
+    for k in range(1, len(pairs)):
+        if target <= at[k]:
+            lo, hi = pairs[k - 1][0], pairs[k][0]
+            return lo + (hi - lo) * (target - at[k - 1]) / (at[k] - at[k - 1])
+    return pairs[-1][0]
 
 
 def weighted_tokens(record):
@@ -117,11 +127,19 @@ def _all_sessions(piece):
     return max(weighted_tokens(piece) or 0.0, weighted_tokens({"local_tokens": machine}) or 0.0)
 
 
+def no_overlap_data(record):
+    """True when parallel sessions could not be counted for this record (its
+    transcripts are gone, or not read yet). It is still used, with its own
+    tokens and NO_OVERLAP_WEIGHT, so an update never undoes what was learned.
+    A record that states external_pct does not need the count."""
+    return (not _num(record.get("external_pct"))
+            and any("machine_tokens" in p and _all_sessions(p) is None for p in measured(record)))
+
+
 def usage_pair(record):
     """(account session % delta, weighted tokens) measured over the same span,
     or (None, None). The tokens are those of all local sessions when they were
-    counted (`machine_tokens`, overlap.py), else the session's own. They are
-    None when counting them failed, unless the record states external_pct."""
+    counted (`machine_tokens`, overlap.py), else the session's own."""
     pieces = measured(record)
     if pieces is record.get("parts"):
         d = _parts_delta(pieces, "session")
@@ -133,22 +151,19 @@ def usage_pair(record):
     total = 0.0
     for p in pieces:
         own = weighted_tokens(p)
-        if "machine_tokens" in p and own is not None:
-            every = _all_sessions(p)
-            if every is None and not _num(record.get("external_pct")):
-                return d, None
-            own = own if every is None else every
-        total += own or 0.0
+        every = _all_sessions(p) if own is not None else None
+        total += (own if every is None else every) or 0.0
     return d, total or None
 
 
 def pct_per_token(records):
     """Fit % per weighted token, or None until MIN_SESSIONS usable sessions.
-    A recorded external_pct is subtracted first (that session is clean)."""
+    A recorded external_pct is subtracted first (that session is clean).
+    Records without overlap data count as sessions, but weigh less."""
     ratios = usage_ratios(records)
     if len(ratios) < MIN_SESSIONS:
         return None
-    return quantile(ratios, RATIO_QUANTILE)
+    return quantile([x for x, _ in ratios], RATIO_QUANTILE, [w for _, w in ratios])
 
 
 def usage_samples(records):
@@ -163,8 +178,6 @@ def usage_skip(record):
     d, w = usage_pair(record)
     if d is not None and w is not None:
         return None
-    if d is not None and weighted_tokens(record) is not None:
-        return "parallel sessions unknown: transcripts are gone or not read yet"
     if d is not None:
         return "no local tokens"
     missing = [k for k in ("start", "end") if not _num(record.get(f"account_session_pct_{k}"))]
@@ -174,7 +187,7 @@ def usage_skip(record):
 
 
 def usage_ratios(records):
-    """% per weighted token of every usable session record."""
+    """[(% per weighted token, weight)] of every usable session record."""
     ratios = []
     for r in records:
         if usage_skip(r) is not None:
@@ -182,7 +195,7 @@ def usage_ratios(records):
         d, w = usage_pair(r)
         if _num(r.get("external_pct")):
             d = max(0.0, d - r["external_pct"])
-        ratios.append(d / w)
+        ratios.append((d / w, NO_OVERLAP_WEIGHT if no_overlap_data(r) else 1.0))
     return ratios
 
 

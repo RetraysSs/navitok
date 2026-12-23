@@ -109,7 +109,7 @@ A parallel session in any project raises the account % too, so since 1.0.8 the t
 - **Documented:** transcripts live under `~/.claude/projects/` (hooks page, `transcript_path`), or `$CLAUDE_CONFIG_DIR/projects/` (env-vars page). `cleanupPeriodDays` sets how long Claude Code keeps them (settings reference).
 - **Unstable:** the transcript format (`type`, `timestamp`, `message.id`, `message.usage`). It is internal to Claude Code. Without a transcript folder, navitok falls back to the session's own tokens.
 - **Counted once:** a message copied into another transcript keeps its `message.id`.
-- **Stored:** `.navitok/machine_tokens.json`, `{"<start>|<end>": {token sums}}`, or `null` when the record's own session is no longer in the transcripts. No project names, session ids or text.
+- **Stored:** `.navitok/machine_tokens.json`, `{"<start>|<end>": {token sums}}`, or `null` when the record's own session is no longer in the transcripts. Such a record has no overlap data: it still counts, with its own tokens, at 0.3 of the weight (`external.NO_OVERLAP_WEIGHT`, an assumption), and its unexplained rise does not make it an outlier. No project names, session ids or text.
 - **When:** in the `SessionStart` calibration, at most 2 s before the last span is started and 4 s in total. The rest waits for the next start or `/navitok:status`. `Stop` and `SessionEnd` are unchanged.
 - **Cost (Windows 11, Python 3.14, 93 transcripts, 353 MB):** reading all files whole takes 2.4 s. With the binary search one 7-minute span takes 0.19 s including Python's start. First start after the update, 10–15 records: 1.5–2 s, once. Later starts without new records: 4–8 ms.
 

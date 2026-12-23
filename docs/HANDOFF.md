@@ -3,22 +3,23 @@
 ## Start here: Sprint 4a (handoff per branch), after the maintainer's approval
 
 - **Plan:** ROADMAP §8 "1.0.6–1.0.x — Field-report fixes": 4a, 4b, 5, in that order. 3a and 3b are done.
-- **First:** 1.0.8 is committed locally. **Not pushed, not tagged:** the maintainer decides after review. Then check CI on all three systems.
-- **Waiting for the maintainer's OK** (decided during the sprint, easy to change): the key name `run_wrapper`; leaving out old records whose transcripts are gone; the threshold formula; reserving weekly % for other local sessions too.
+- **First:** 1.0.8 is pushed and tagged `v1.0.8` (approved by the maintainer). Check CI on all three systems.
+- **Confirmed by the maintainer (2026-12-24):** `run_wrapper`, manual and off by default; the threshold formula with its 90–98% clamp; the weekly reserve covers other local sessions too. Changed on request: old records without transcripts keep counting (below).
 - **Before any work:** ask for `/usage`, ask about claude.ai and other sessions, write the estimate per task.
 - **For Sprint 5:** `.navitok/machine_tokens.json` has no split per model. A model-specific rate needs one, and old spans can only be summed again while their transcripts exist (30 days by default).
 - **Run the tests in parallel:** one process per `tests/test_*.py`, 6 at a time, takes ~7 s instead of ~24 s. The files do not depend on each other.
 
-## Previous sprint: Sprint 3 of the field-report fixes (3a and 3b, version 1.0.8), done; not pushed
+## Previous sprint: Sprint 3 of the field-report fixes (3a and 3b, version 1.0.8), done; pushed and tagged `v1.0.8`
 
 - **3a, trimming hook removed:** no `PostToolUse` hook, `run.sh` ignores unknown arguments (a session that was open during an update may still call `trim`), `trim_output.py` is only the trimmer for `run.py`. `run_wrapper` (`true` or an object with the limits) switches `run.py` on. It is set by hand; setup does not offer it. An old `trim_output` that was on gets one line in `/navitok:setup`.
 - **3b, all local sessions:** `scripts/overlap.py` sums the tokens of every local session in each record's span (and in the gaps between records where the weekly % rose). `calibrate.update` attaches the sums to copies of the records; `history.jsonl` is not changed. `external.usage_pair` and `session_external` use them.
+- **3b, old records:** without transcripts (or not read yet) a record keeps its own tokens, is marked "no overlap data" and weighs 0.3. It still counts toward the 5 sessions and is never an outlier for its unexplained rise.
 - **3b, relative error:** `sigma_rel` replaces `sigma_err` in `calibration.json`. Formulas in ROADMAP §10.1.
-- **Checked on real data (copies, read only):** measured project spread 25% → 18%, confidence 0 (1.0.7 code) → 29. First start 1.5–2 s, then 4–8 ms. Numbers in `docs/data-sources.md`, "All local sessions in a time span".
+- **Checked on real data (copies, read only):** measured project spread 25% → 18%, confidence 0 (1.0.7 code) → 29. On nine histories the number of learned sessions is the same as with 1.0.7. First start 1.5–2 s, then 4–8 ms. Numbers in `docs/data-sources.md`, "All local sessions in a time span".
 - **Checked end to end:** `run.sh start` in an isolated home with a fake parallel session: silent, right rate, no names in the file.
 - **Side effect here:** `calibrate.py update` ran once in this repository, so its own `.navitok/` (gitignored) already has `machine_tokens.json`. Harmless for the installed 1.0.7.
 - **Known limit, unchanged:** two overlapping sessions of the same project both see the same external usage, so the weekly profile counts it twice.
-- Tests: 397 run, 1 skipped (pty on Windows).
+- Tests: 403 run, 1 skipped (pty on Windows).
 
 ## Previous sprint: Sprint 2 of the field-report fixes (measure only), done
 

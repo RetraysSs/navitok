@@ -19,7 +19,7 @@ Parallel sessions no longer distort calibration, confidence uses the relative er
 ### Changed
 
 - `/navitok:status` shows the error spread as a share of the estimate, and lists other Claude Code sessions on this machine apart from external usage. The weekly reserve covers both.
-- Records from before this version are counted again while their transcripts exist. Older ones are left out of the usage model, and `/navitok:status` says how many and why. If that leaves fewer than 5 sessions, calibration goes back to the cold start until there are 5 again.
+- Records from before this version are counted again while their transcripts exist. Older ones keep counting with their own tokens and less weight, marked "no overlap data" in `/navitok:status`, so the update never sends you back to the cold start because transcripts are gone.
 - **`scripts/run.py` is the only trimming path, for tests and builds.** It is off by default. `"run_wrapper": true` in `.navitok/config.json` tells Claude to use it, or an object with the limits (`max_lines`, `head`, `tail`, `context`, `keep_logs`).
 - The old `trim_output` setting is ignored. If it was on, `/navitok:setup` says so in one line. To keep changed limits, move them to `run_wrapper`.
 
@@ -29,7 +29,7 @@ Parallel sessions no longer distort calibration, confidence uses the relative er
 
 ### Tests
 
-- `tests/test_overlap.py`: overlapping, partly overlapping and separate sessions, copied messages, subagents, missing transcripts, the time budget, the new formulas, and the v1.0.6 dogfood record as a real overlap case.
+- `tests/test_overlap.py`: overlapping, partly overlapping and separate sessions, copied messages, subagents, a user whose old records all lack transcripts, the time budget, the new formulas, and the v1.0.6 dogfood record as a real overlap case.
 
 ## [1.0.7] - 2026-12-23
 

@@ -17,8 +17,9 @@ They are summed from Claude Code's transcripts at the next SessionStart (and by
 - `.navitok/machine_tokens.json` keeps the sums, because Claude Code deletes old
   transcripts. It holds time spans and token sums only, never the names of other
   projects or sessions. history.jsonl is not changed.
-- A span whose own session is missing from the transcripts is stored as null
-  (unknown), and the usage model leaves that record out.
+- A span whose own session is missing from the transcripts is stored as null.
+  That record has no overlap data: it is still used, with its own tokens and
+  less weight (external.no_overlap_data).
 
   overlap.py span START END      print the sums for one span (ISO-8601 times)
 
@@ -173,14 +174,13 @@ def _save(nav, spans):
     os.replace(tmp, path)
 
 
-def _attach(records, sums, scanned):
-    """Copies of the records with `machine_tokens` on what they measured and
-    `gap_machine_tokens` where a gap before them was summed."""
+def _attach(records, sums):
+    """Copies of the records with `machine_tokens` on what they measured (None:
+    no overlap data) and `gap_machine_tokens` where a gap before them was summed."""
     def with_sum(piece):
-        key = _key(piece.get("ts_start"), piece.get("ts_end"))
-        if "machine_tokens" in piece or (key not in sums and not scanned):
+        if "machine_tokens" in piece:
             return piece
-        return dict(piece, machine_tokens=sums.get(key))
+        return dict(piece, machine_tokens=sums.get(_key(piece.get("ts_start"), piece.get("ts_end"))))
 
     gaps = {id(r): sums.get(_key(prev["ts_end"], r["ts_start"])) for prev, r, _ in external.weekly_gaps(records)}
     out = []
@@ -199,8 +199,7 @@ def fill(nav, records, root=None, budget_s=HOOK_BUDGET_S):
     root = Path(root) if root else projects_dir()
     wanted, known = _wanted(records), _load(nav)
     sums = {k: known[k] for k in wanted if k in known}
-    scanned = root.is_dir()
-    if scanned:
+    if root.is_dir():
         begun = time.monotonic()
         deadline, hard = begun + budget_s, begun + 2 * budget_s  # no new span; stop inside one
         todo = sorted((k for k in wanted if k not in sums), key=lambda k: wanted[k][1], reverse=True)
@@ -216,7 +215,7 @@ def fill(nav, records, root=None, budget_s=HOOK_BUDGET_S):
             sums[key] = found if complete else None
     if sums != known:
         _save(nav, sums)
-    return _attach(records, sums, scanned)
+    return _attach(records, sums) if sums or root.is_dir() else records
 
 
 def pending(nav, records, root=None):
