@@ -1,6 +1,6 @@
 # Handoff
 
-## Last sprint: Sprint 1 of the field-report fixes (release 1.0.6), done; not pushed, not tagged
+## Last sprint: Sprint 1 of the field-report fixes (release 1.0.6), done; pushed and tagged `v1.0.6`
 
 - **Commit:** `8bac95e feat: record finished tasks when an API error cuts off a response, clearer task counter (v1.0.6)`, on top of `0a7c23f` (task credit fix). Tests: 366 run, 1 skipped (pty on Windows), 3 new. Version 1.0.6 in `plugin.json` and `marketplace.json`. Notes in `docs/releases/v1.0.6.md`.
 - **Task completion at `Stop`** was already in `0a7c23f`. New here: a test for the last response before the 5-hour window closes (it fails on 1.0.5's recorder), and `StopFailure` wired to the same recorder.
@@ -13,8 +13,15 @@
 
 ## Next
 
-1. Approval for push + tag `v1.0.6`, then update the installed plugin.
-2. **Sprint 2 (measure only, items a–d), in a new session.** Ask for `/usage` first, then for the real project's path (read-only) for the trimming logs: this repo has no `.navitok/logs/`. Show the tables before any code change.
+1. The maintainer publishes the GitHub release (`docs/releases/v1.0.6.md`) and updates the installed plugin.
+2. **Sprint 2 (measure only, items a–d), in a new session.** Ask for `/usage` first, then for the real project's path (read-only) for the trimming logs: this repo has no `.navitok/logs/`. Show the tables before any code change. For item d: this sprint's transcript has an `effort` value on assistant lines; check whether that is documented.
+
+## Open: does a used-up limit fire `StopFailure`?
+
+The docs only mention `rate_limit`, not the 5-hour or weekly limit. Check it live the next time a limit is hit, before the session goes on or is closed:
+
+- The records and `~/.navitok/errors.log` do not name the hook event: `StopFailure` runs the same recorder as `Stop`, and the error log only gets navitok's own hook failures. So compare times: `last.ts` in `.navitok/sessions/<session id>.json` against the limit error line in the transcript. `last.ts` at or just after the error line means `StopFailure` ran; an older one means it did not.
+- Note the error line's `error` value (expected `rate_limit`) and put the answer in `docs/data-sources.md`.
 
 ## Previous work: task credit fix (field report), done; released with 1.0.6
 
