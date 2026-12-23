@@ -1,6 +1,15 @@
 # Handoff
 
-## Last sprint: Sprint 1 of the field-report fixes (release 1.0.6), done; pushed and tagged `v1.0.6`
+## Last work: patch 1.0.7 (damaged JSON, error log), done; not pushed, not tagged
+
+- **Commit:** `a6c892f fix: keep recording on damaged JSON, ... (v1.0.7)`. Tests: 379 run, 1 skipped (pty on Windows), 13 new. Version 1.0.7 in `plugin.json` and `marketplace.json`. Notes in `docs/releases/v1.0.7.md`.
+- **Root cause of `[stop] Invalid \escape: line 1 column 28`:** Claude's own smoke test at the end of Sprint 1, `printf '{"session_id":"x","cwd":"%s",...}' "$TEMP" | sh hooks/run.sh stop`, without `NAVITOK_HOME`. Reproduced to the same column. No real `Stop` ran at 10:20:28Z on this machine (nearest: 10:18:55 in the parallel project, 10:20:57 here, both without errors), and Sprint 1's session is in `history.jsonl`. **No record was lost.** navitok has no hand-built JSON.
+- **Real bug found on the way:** a damaged `.navitok/sessions/<id>.json` lost the session at `SessionEnd`, and the next `SessionStart` deleted it. Now rebuilt from the transcript (start % and finished tasks unknown); another session's damaged file becomes `<id>.json.bad`.
+- **`scripts/hookio.py`** is the one place hooks read stdin and JSON files. It logs only inside a hook, so the statusline cannot flood the log.
+- **Smoke tests by hand:** build the payload with `json.dumps` and set `NAVITOK_HOME`. `tests/test_hookio.py` already covers `run.sh` with a `StopFailure` payload.
+- **The old warning is cleared** (`doctor.py check` marked it seen). The installed plugin stays on 1.0.6 until the push and an update.
+
+## Previous sprint: Sprint 1 of the field-report fixes (release 1.0.6), done; pushed and tagged `v1.0.6`
 
 - **Commit:** `8bac95e feat: record finished tasks when an API error cuts off a response, clearer task counter (v1.0.6)`, on top of `0a7c23f` (task credit fix). Tests: 366 run, 1 skipped (pty on Windows), 3 new. Version 1.0.6 in `plugin.json` and `marketplace.json`. Notes in `docs/releases/v1.0.6.md`.
 - **Task completion at `Stop`** was already in `0a7c23f`. New here: a test for the last response before the 5-hour window closes (it fails on 1.0.5's recorder), and `StopFailure` wired to the same recorder.
@@ -13,6 +22,7 @@
 
 ## Next
 
+0. Push and tag `v1.0.7` after approval. Then Sprint 2 (measure only).
 1. The maintainer publishes the GitHub release (`docs/releases/v1.0.6.md`) and updates the installed plugin.
 2. **Sprint 2 (measure only, items a–d), in a new session.** Ask for `/usage` first, then for the real project's path (read-only) for the trimming logs: this repo has no `.navitok/logs/`. Show the tables before any code change. For item d: this sprint's transcript has an `effort` value on assistant lines; check whether that is documented.
 
